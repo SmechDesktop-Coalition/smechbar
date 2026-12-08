@@ -35,8 +35,8 @@
 #include "wlr-layer-shell-unstable-v1-client.h"
 #include "xdg-shell-client.h"
 
-#define BAR_H 44
-#define START_W 52
+#define BAR_H 52
+#define START_W 64
 #define TASK_W 190
 #define TASK_GAP 4
 
@@ -159,9 +159,9 @@ static void draw(void) {
     if (hover == -1) { set(cr, c_surface, 1); cairo_rectangle(cr, 0, 1, START_W, height - 1); cairo_fill(cr); }
     if (icon) {
         double iw = cairo_image_surface_get_width(icon), ih = cairo_image_surface_get_height(icon);
-        double s = 28.0 / iw;
+        double s = 44.0 / iw;
         cairo_save(cr);
-        cairo_translate(cr, (START_W - 28) / 2.0, (height - ih * s) / 2.0);
+        cairo_translate(cr, (START_W - 44) / 2.0, (height - ih * s) / 2.0);
         cairo_scale(cr, s, s);
         cairo_set_source_surface(cr, icon, 0, 0);
         cairo_paint(cr);
@@ -296,14 +296,15 @@ static void spawn(const char *cmd) {
         _exit(127);
     }
 }
-static void p_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) { (void)d; (void)p; (void)s; (void)sf; px = wl_fixed_to_double(x); py = wl_fixed_to_double(y); hover_valid = true; int h = hit(px, py); if (h != hover) { hover = h; dirty = true; } }
+static void p_enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y) { (void)d; if (getenv("SMECHBAR_DEBUG")) fprintf(stderr, "smechbar: pointer enter %.0f,%.0f\n", wl_fixed_to_double(x), wl_fixed_to_double(y)); (void)p; (void)s; (void)sf; px = wl_fixed_to_double(x); py = wl_fixed_to_double(y); hover_valid = true; int h = hit(px, py); if (h != hover) { hover = h; dirty = true; } }
 static void p_leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *sf) { (void)d; (void)p; (void)s; (void)sf; hover_valid = false; hover = -2; dirty = true; }
 static void p_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) { (void)d; (void)p; (void)t; px = wl_fixed_to_double(x); py = wl_fixed_to_double(y); int h = hit(px, py); if (h != hover) { hover = h; dirty = true; } }
 static void p_button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint32_t b, uint32_t st) {
     (void)d; (void)p; (void)s; (void)t;
+    if (getenv("SMECHBAR_DEBUG")) fprintf(stderr, "smechbar: button %u state %u at %.0f,%.0f hit=%d\n", b, st, px, py, hit(px, py));
     if (st != WL_POINTER_BUTTON_STATE_PRESSED) return;
     int h = hit(px, py);
-    if (h == -1 && b == BTN_LEFT) { spawn("smechdesktop-launcher"); return; }
+    if (h == -1 && b == BTN_LEFT) { spawn("smechdesktop-launcher 2>/dev/null || /usr/libexec/smechdesktop/smechdesktop-launcher"); return; }
     struct win *w = h >= 0 ? nth_task(h) : NULL;
     if (!w) return;
     uint32_t ACT = ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_ACTIVE, MIN = ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZED;
@@ -363,7 +364,7 @@ int main(void) {
     c_accent = brand("AccentColor", "#7aa2c8", (struct color){0.48, 0.64, 0.78});
     c_text = brand("TextColor", "#e6edf3", (struct color){0.9, 0.93, 0.95});
     // The start icon comes from the brand (StartIcon key) and the icon theme; absent in the generic desktop.
-    const char *paths[] = {"/usr/share/icons/hicolor/48x48/apps/smechdesktop-mascot.png", NULL};
+    const char *paths[] = {"/usr/share/icons/hicolor/96x96/apps/smechdesktop-mascot.png", NULL};
     for (int i = 0; paths[i]; i++) {
         cairo_surface_t *s = cairo_image_surface_create_from_png(paths[i]);
         if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) { icon = s; break; }

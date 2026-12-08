@@ -1591,12 +1591,7 @@ void client_close(App *app, AppClient *client) {
                     w = parent_client->window;
                     xcb_set_input_focus(app->connection, XCB_INPUT_FOCUS_PARENT, parent_client->window,
                                         XCB_CURRENT_TIME);
-                    xcb_ewmh_request_change_active_window(&app->ewmh,
-                                                          app->screen_number,
-                                                          parent_client->window,
-                                                          XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
-                                                          XCB_CURRENT_TIME,
-                                                          XCB_NONE);
+                    platform_window_activate(app, parent_client->window);
                     platform_flush(app);
                 }
             } else {
@@ -1668,12 +1663,7 @@ void client_close(App *app, AppClient *client) {
     if (w != 0) {
         xcb_set_input_focus(app->connection, XCB_INPUT_FOCUS_PARENT, w,
                             XCB_CURRENT_TIME);
-        xcb_ewmh_request_change_active_window(&app->ewmh,
-                                              app->screen_number,
-                                              w,
-                                              XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
-                                              XCB_CURRENT_TIME,
-                                              XCB_NONE);
+        platform_window_activate(app, w);
         platform_flush(app);
         platform_sync(app);
     }

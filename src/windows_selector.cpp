@@ -173,12 +173,7 @@ window_option_clicked(AppClient *client_entity, cairo_t *cr, Container *containe
     
     xcb_window_t to_focus = pii->data->windows_data_list[index]->id;
     
-    xcb_ewmh_request_change_active_window(&app->ewmh,
-                                          app->screen_number,
-                                          to_focus,
-                                          XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
-                                          XCB_CURRENT_TIME,
-                                          XCB_NONE);
+    platform_window_activate(app, to_focus);
     
     client_close_threaded(app, client_entity);
     platform_flush(app);
@@ -258,11 +253,7 @@ window_option_closed(AppClient *client_entity, cairo_t *cr, Container *container
     pii->data->windows_data_list[index]->marked_to_close = true;
     
     unsigned long windows_count = pii->data->windows_data_list.size();
-    xcb_ewmh_request_close_window(&app->ewmh,
-                                  app->screen_number,
-                                  to_close,
-                                  XCB_CURRENT_TIME,
-                                  XCB_EWMH_CLIENT_SOURCE_TYPE_NORMAL);
+    platform_window_close(app, to_close);
 }
 
 static void

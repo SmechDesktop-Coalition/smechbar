@@ -2694,11 +2694,7 @@ pinned_icon_drag_end(AppClient *client_entity, cairo_t *cr, Container *container
         client_layout(app, client_entity);
         if (trash_it) {
             for (auto w : data->windows_data_list) {
-                xcb_ewmh_request_close_window(&app->ewmh,
-                                              app->screen_number,
-                                              w->id,
-                                              XCB_CURRENT_TIME,
-                                              XCB_EWMH_CLIENT_SOURCE_TYPE_NORMAL);
+                platform_window_close(app, w->id);
             }
             // Move the launchuble button to inital_index
         }
@@ -2934,22 +2930,12 @@ static void focus_window_after_pinned_icon_clicked(xcb_window_t window, Launchab
                       });
             
             for (auto window_data : windows) {
-                xcb_ewmh_request_change_active_window(&app->ewmh,
-                                                      app->screen_number,
-                                                      window_data->id,
-                                                      XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
-                                                      XCB_CURRENT_TIME,
-                                                      XCB_NONE);
+                platform_window_activate(app, window_data->id);
                 platform_flush(app);
             }
         } else {
             
-            xcb_ewmh_request_change_active_window(&app->ewmh,
-                                                  app->screen_number,
-                                                  window,
-                                                  XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
-                                                  XCB_CURRENT_TIME,
-                                                  XCB_NONE);
+            platform_window_activate(app, window);
             platform_flush(app);
         }
     });
@@ -3652,12 +3638,7 @@ clicked_minimize(AppClient *client, cairo_t *cr, Container *container) {
         for (auto window: minimize_button_windows_order) {
             auto *c = client_by_window(client->app, window);
             if (c == nullptr) {
-                xcb_ewmh_request_change_active_window(&app->ewmh,
-                                                      app->screen_number,
-                                                      window,
-                                                      XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
-                                                      XCB_CURRENT_TIME,
-                                                      XCB_NONE);
+                platform_window_activate(app, window);
             }
         }
         
@@ -6482,12 +6463,7 @@ void taskbar_launch_index(int index) {
                                 launch_command(data->command_launched_by);
                             }
                         } else {
-                            xcb_ewmh_request_change_active_window(&app->ewmh,
-                                                                  app->screen_number,
-                                                                  data->windows_data_list[0]->id,
-                                                                  XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
-                                                                  XCB_CURRENT_TIME,
-                                                                  XCB_NONE);
+                            platform_window_activate(app, data->windows_data_list[0]->id);
                             platform_flush(app);
                         }
                     }

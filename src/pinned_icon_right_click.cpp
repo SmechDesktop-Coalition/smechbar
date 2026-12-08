@@ -212,8 +212,7 @@ option_clicked(AppClient *client, cairo_t *cr, Container *container) {
             for (auto window_list: pinned_icon_data->windows_data_list) {
                 auto window = window_list->id;
                 xcb_ewmh_client_source_type_t source;
-                xcb_ewmh_request_close_window(
-                        &app->ewmh, app->screen_number, window, XCB_TIME_CURRENT_TIME, source);
+                platform_window_close(app, window);
             }
             break;
         }

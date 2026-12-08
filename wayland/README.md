@@ -13,6 +13,9 @@ program, not yet the ported Winbar widget code:
 - drawing: cairo + pango on wl_shm; colors come from `smechdesktop-brand`;
 - start button runs `smechdesktop-launcher`; click a task to activate or minimize, middle-click closes it; clock.
 
+Verified by click tests in a nested KWin (wayland/tests/click-test4.sh drives a persistent virtual pointer): hover highlight,
+click to activate a window, middle-click to close it, start button opens the launcher.
+
 Not done: Winbar's menus (start, search, settings, wifi, volume...), the system tray (needs StatusNotifierItem),
 IWD instead of wpa_supplicant, pinned apps, virtual desktop switcher, multi-monitor. Protocol XML files in
 `protocols/` keep their own licenses (MIT for xdg-shell and wlr-layer-shell, LGPL for plasma-window-management).

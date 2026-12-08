@@ -1039,8 +1039,8 @@ void start_chatgpt_menu() {
         client_layout(app, client);
         client_layout(app, client);
         client_show(app, client);
-        xcb_set_input_focus(app->connection, XCB_INPUT_FOCUS_PARENT, client->window, XCB_CURRENT_TIME);
-        xcb_flush(app->connection);
+        platform_focus(app, client, true);
+        platform_flush(app);
         xcb_window_t window = client->window;
         std::thread t([window]() -> void {
             xcb_ewmh_request_change_active_window(&app->ewmh,
@@ -1049,7 +1049,7 @@ void start_chatgpt_menu() {
                                                   XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
                                                   XCB_CURRENT_TIME,
                                                   XCB_NONE);
-            xcb_flush(app->connection);
+            platform_flush(app);
         });
         t.detach();
         return;

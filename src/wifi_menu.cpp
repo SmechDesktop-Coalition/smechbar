@@ -1031,7 +1031,7 @@ void start_wifi_menu() {
                                               XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
                                               XCB_CURRENT_TIME,
                                               XCB_NONE);
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_flush(app);
+        platform_sync(app);
     }
 }

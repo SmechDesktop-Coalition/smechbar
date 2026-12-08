@@ -4,6 +4,7 @@
 #include "container.h"
 #include "easing.h"
 
+#include "platform.h"
 #include <X11/X.h>
 #include <X11/Xlib-xcb.h>
 #include <X11/Xlib.h>

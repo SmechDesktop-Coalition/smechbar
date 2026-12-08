@@ -181,7 +181,7 @@ window_option_clicked(AppClient *client_entity, cairo_t *cr, Container *containe
                                           XCB_NONE);
     
     client_close_threaded(app, client_entity);
-    xcb_flush(app->connection);
+    platform_flush(app);
     app->grab_window = -1;
 }
 
@@ -778,7 +778,7 @@ void start_windows_selector(Container *container, selector_type selector_state) 
     
     if (auto c = client_by_name(app, "windows_selector")) {
         client_close(app, c);
-        xcb_flush(app->connection);
+        platform_flush(app);
     }
     auto data = (LaunchableButton *) container->user_data;
     

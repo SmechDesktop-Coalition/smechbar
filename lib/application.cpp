@@ -823,7 +823,7 @@ App *app_new() {
         return nullptr;
     }
     
-    xcb_flush(app->connection);
+    platform_flush(app);
     
     /* Query framebuffer configurations that match visual_attribs */
     int fb_configs_count;
@@ -1461,7 +1461,7 @@ void client_show(App *app, AppClient *client) {
     client_layout(app, client);
     
     xcb_map_window(app->connection, client->window);
-    xcb_flush(app->connection);
+    platform_flush(app);
     
     client_paint(app, client, true);
 }
@@ -1474,7 +1474,7 @@ void client_hide(App *app, AppClient *client) {
         return;
     
     xcb_unmap_window(app->connection, client->window);
-    xcb_flush(app->connection);
+    platform_flush(app);
 }
 
 int desktops_current(App *app) {
@@ -1505,7 +1505,7 @@ void desktops_change(App *app, long desktop_index) {
 #endif
     xcb_ewmh_request_change_current_desktop(
             &app->ewmh, app->screen_number, desktop_index, XCB_CURRENT_TIME);
-    xcb_flush(app->connection);
+    platform_flush(app);
 }
 
 void paint_client_timeout(App *app, AppClient *client, Timeout *, void *) {
@@ -1597,18 +1597,18 @@ void client_close(App *app, AppClient *client) {
                                                           XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
                                                           XCB_CURRENT_TIME,
                                                           XCB_NONE);
-                    xcb_flush(app->connection);
+                    platform_flush(app);
                 }
             } else {
                 xcb_ungrab_button(app->connection, XCB_BUTTON_INDEX_ANY, app->screen->root, XCB_MOD_MASK_ANY);
-                xcb_flush(app->connection);
-                xcb_aux_sync(app->connection);
+                platform_flush(app);
+                platform_sync(app);
             }
             parent_client->child_popup = nullptr;
         } else {
             xcb_ungrab_button(app->connection, XCB_BUTTON_INDEX_ANY, app->screen->root, XCB_MOD_MASK_ANY);
-            xcb_flush(app->connection);
-            xcb_aux_sync(app->connection);
+            platform_flush(app);
+            platform_sync(app);
         }
     }
     
@@ -1651,7 +1651,7 @@ void client_close(App *app, AppClient *client) {
     glXDestroyWindow(app->display, client->gl_window);
     glXDestroyContext(app->display, client->context);
     xcb_destroy_window(app->connection, client->window);
-    xcb_flush(app->connection);
+    platform_flush(app);
     
     for (int i = 0; i < app->clients.size(); i++) {
         if (app->clients[i]->window == client->window) {
@@ -1674,8 +1674,8 @@ void client_close(App *app, AppClient *client) {
                                               XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
                                               XCB_CURRENT_TIME,
                                               XCB_NONE);
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_flush(app);
+        platform_sync(app);
     }
     
     delete client;
@@ -1863,7 +1863,7 @@ void client_paint(App *app, AppClient *client, bool force_repaint) {
                 ZoneScopedN("flush");
 #endif
                 // TODO: Crucial!!!
-                xcb_flush(app->connection);
+                platform_flush(app);
             }
             if (client->gl_window_created && client->should_use_gl) {
                 client->draw_end(true);
@@ -2591,7 +2591,7 @@ void handle_xcb_event(App *app, xcb_window_t window_number, xcb_generic_event_t 
             if (e->data.data32[0] == app->delete_window_atom) {
                 if (client->on_close_is_unmap) {
                     xcb_unmap_window(app->connection, client->window);
-                    xcb_flush(app->connection);
+                    platform_flush(app);
                 } else {
                     client_close_threaded(app, client);
                 }
@@ -2611,7 +2611,7 @@ void handle_xcb_event(App *app, xcb_window_t window_number, xcb_generic_event_t 
                 if (client->popup_info.is_popup) {
                     if (client->popup_info.transparent_mouse_grab) {
                         xcb_allow_events(app->connection, XCB_ALLOW_REPLAY_POINTER, XCB_CURRENT_TIME);
-                        xcb_flush(app->connection);
+                        platform_flush(app);
                     }
                 }
             }
@@ -2635,7 +2635,7 @@ void handle_xcb_event(App *app, xcb_window_t window_number, xcb_generic_event_t 
                     if (client->popup_info.is_popup) {
                         if (client->popup_info.transparent_mouse_grab) {
                             xcb_allow_events(app->connection, XCB_ALLOW_REPLAY_POINTER, XCB_CURRENT_TIME);
-                            xcb_flush(app->connection);
+                            platform_flush(app);
                         }
                     }
                     e->event = window_number;
@@ -2750,7 +2750,7 @@ void handle_xcb_event(App *app, xcb_window_t window_number, xcb_generic_event_t 
                                                 XCB_CURRENT_TIME);
                     }
                 }
-                xcb_flush(app->connection);
+                platform_flush(app);
                 if (winbar_settings->use_opengl && client->name != "taskbar") {
                     client_register_animation(app, client);
                 }
@@ -3483,7 +3483,7 @@ void update_my_projection(void (*function)(glm::mat4, int), GLuint program) {
 
 void clipboard_set(App *app, std::string text) {
     xcb_set_selection_owner(app->connection, client_by_name(app, "taskbar")->window, get_cached_atom(app, "CLIPBOARD"), XCB_CURRENT_TIME);
-    xcb_flush(app->connection);
+    platform_flush(app);
     app->clipboard_content = text;
 }
 

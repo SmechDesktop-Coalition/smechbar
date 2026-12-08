@@ -1367,7 +1367,7 @@ paint_display(AppClient *client, cairo_t *cr, Container *container) {
     xcb_map_window(app->connection, client->window);
     xcb_map_subwindows(app->connection, client->window);
 
-    xcb_flush(app->connection);
+    platform_flush(app);
 
     // Paint the background
     draw_colored_rect(client, bg_color, container->real_bounds);
@@ -1726,7 +1726,7 @@ void register_as_systray() {
     ev.data.data32[3] = ev.data.data32[4] = 0;
 
     xcb_send_event_checked(app->connection, false, app->screen->root, 0xFFFFFF, (char *) &ev);
-    xcb_flush(app->connection);
+    platform_flush(app);
 }
 
 void open_systray() {

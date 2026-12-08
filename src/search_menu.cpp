@@ -693,7 +693,7 @@ launch_item(AppClient *client, Container *item) {
         }
     }
     client_close_threaded(app, client);
-    xcb_flush(app->connection);
+    platform_flush(app);
     app->grab_window = -1;
     set_textarea_inactive();
 }
@@ -1588,9 +1588,9 @@ void start_search_menu() {
         fill_root(client);
         client_show(app, client);
         set_textarea_active();
-        xcb_set_input_focus(app->connection, XCB_NONE, client->window, XCB_CURRENT_TIME);
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_focus(app, client, false);
+        platform_flush(app);
+        platform_sync(app);
     }
 }
 

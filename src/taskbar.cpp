@@ -2771,7 +2771,7 @@ minimize_window(xcb_window_t window) {
                    app->screen->root,
                    XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT,
                    reinterpret_cast<char *>(&event));
-    xcb_flush(app->connection);
+    platform_flush(app);
 }
 
 static void
@@ -2940,7 +2940,7 @@ static void focus_window_after_pinned_icon_clicked(xcb_window_t window, Launchab
                                                       XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
                                                       XCB_CURRENT_TIME,
                                                       XCB_NONE);
-                xcb_flush(app->connection);
+                platform_flush(app);
             }
         } else {
             
@@ -2950,7 +2950,7 @@ static void focus_window_after_pinned_icon_clicked(xcb_window_t window, Launchab
                                                   XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
                                                   XCB_CURRENT_TIME,
                                                   XCB_NONE);
-            xcb_flush(app->connection);
+            platform_flush(app);
         }
     });
     t.detach();
@@ -3609,7 +3609,7 @@ clicked_minimize(AppClient *client, cairo_t *cr, Container *container) {
                                app->screen->root,
                                XCB_EVENT_MASK_SUBSTRUCTURE_NOTIFY | XCB_EVENT_MASK_SUBSTRUCTURE_REDIRECT,
                                reinterpret_cast<char *>(&event));
-                xcb_flush(app->connection);
+                platform_flush(app);
                 
                 return;
             }
@@ -4424,14 +4424,14 @@ taskbar_on_screen_size_change(App *app, AppClient *client) {
                             primary_screen->y + primary_screen->height_in_pixels -
                             config->taskbar_height, primary_screen->width_in_pixels,
                             config->taskbar_height);
-    xcb_flush(app->connection);
+    platform_flush(app);
 /*    for (auto *c: app->clients) {
         if (c->popup) {
             client_close_threaded(app, c);
             if (c->window == app->grab_window) {
                 app->grab_window = -1;
                 xcb_ungrab_button(app->connection, XCB_BUTTON_INDEX_ANY, app->grab_window, XCB_MOD_MASK_ANY);
-                xcb_flush(app->connection);
+                platform_flush(app);
             }
         }
     }*/
@@ -4836,7 +4836,7 @@ window_event_handler(App *app, xcb_generic_event_t *event, xcb_window_t window) 
             
             xcb_send_event(app->connection, false, client->drag_and_drop_source, XCB_EVENT_MASK_NO_EVENT,
                            reinterpret_cast<const char *> (&status_event));
-            xcb_flush(app->connection);
+            platform_flush(app);
             
             bool dropped_on_icon = false;
             if (auto icons = container_by_name("icons", client->root)) {
@@ -4975,7 +4975,7 @@ window_event_handler(App *app, xcb_generic_event_t *event, xcb_window_t window) 
                 
                     xcb_send_event(xcb, false, drag_and_drop_source, XCB_EVENT_MASK_NO_EVENT,
                                    reinterpret_cast<const char *> (&status_event));
-                    xcb_flush(app->connection);
+                    platform_flush(app);
                 }
             } else if (e->type == get_cached_atom(app, "XdndLeave")) {
                 if (auto client = client_by_window(app, e->window)) {
@@ -5014,7 +5014,7 @@ window_event_handler(App *app, xcb_generic_event_t *event, xcb_window_t window) 
                                               get_cached_atom(app, "XdndSelection"),
                                               time
                         );
-                        xcb_flush(app->connection);
+                        platform_flush(app);
                     }
                 }
                 have_drag = false;
@@ -5468,7 +5468,7 @@ void add_window(App *app, xcb_window_t window) {
             if (!is_ours) {
                 const uint32_t values[] = {XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE};
                 xcb_change_window_attributes(app->connection, window, XCB_CW_EVENT_MASK, values);
-                xcb_flush(app->connection);
+                platform_flush(app);
             }
             
             data->attempting_to_launch_first_window = false;
@@ -5488,7 +5488,7 @@ void add_window(App *app, xcb_window_t window) {
     if (!is_ours) {
         const uint32_t values[] = {XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE};
         xcb_change_window_attributes(app->connection, window, XCB_CW_EVENT_MASK, values);
-        xcb_flush(app->connection);
+        platform_flush(app);
     }
     Container *other_with_same_class = nullptr;
     bool has_launch_command = false;
@@ -6271,8 +6271,8 @@ void set_textarea_active() {
         request_refresh(client->app, client);
     }
     xcb_ungrab_button(app->connection, XCB_BUTTON_INDEX_ANY, app->screen->root, XCB_MOD_MASK_ANY);
-    xcb_flush(app->connection);
-    xcb_aux_sync(app->connection);
+    platform_flush(app);
+    platform_sync(app);
 }
 
 void set_textarea_inactive() {
@@ -6488,7 +6488,7 @@ void taskbar_launch_index(int index) {
                                                                   XCB_EWMH_CLIENT_SOURCE_TYPE_OTHER,
                                                                   XCB_CURRENT_TIME,
                                                                   XCB_NONE);
-                            xcb_flush(app->connection);
+                            platform_flush(app);
                         }
                     }
                     break;

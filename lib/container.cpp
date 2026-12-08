@@ -1063,7 +1063,7 @@ AppClient *AppClient::create_popup(PopupSettings popup_settings, Settings client
         popup_client->wants_popup_events = true;
         popup_client->popup_info.is_popup = true;
     }
-    xcb_flush(app->connection);
+    platform_flush(app);
     return popup_client;
 }
 

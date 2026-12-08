@@ -2610,9 +2610,9 @@ void open_settings_menu(SettingsPage page) {
     fill_root(client, client->root);
     
     client_show(app, client);
-    xcb_set_input_focus(app->connection, XCB_NONE, client->window, XCB_CURRENT_TIME);
-    xcb_flush(app->connection);
-    xcb_aux_sync(app->connection);
+    platform_focus(app, client, false);
+    platform_flush(app);
+    platform_sync(app);
     active_window_changed(client->window);
 }
 

@@ -246,8 +246,8 @@ void meta_pressed(unsigned int num) {
     if (num == 0) {
         xcb_ungrab_button(app->connection, XCB_BUTTON_INDEX_ANY, app->screen->root, XCB_MOD_MASK_ANY);
         
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_flush(app);
+        platform_sync(app);
         
         if (auto client = client_by_name(app, "app_menu")) {
             client_close(app, client);
@@ -269,5 +269,5 @@ void root_start(App *app) {
     const uint32_t values[] = {XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE};
     xcb_change_window_attributes(app->connection, app->screen->root, XCB_CW_EVENT_MASK, values);
     
-    xcb_flush(app->connection);
+    platform_flush(app);
 }

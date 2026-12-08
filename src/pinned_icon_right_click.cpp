@@ -305,7 +305,7 @@ option_clicked(AppClient *client, cairo_t *cr, Container *container) {
                    that is exactly the xcb_connection_t* you need.   */
                 xcb_kill_client(app->ewmh.connection, window);
             }
-            xcb_flush(app->connection);   // make sure the requests are sent
+            platform_flush(app);   // make sure the requests are sent
             break;
         }
     }

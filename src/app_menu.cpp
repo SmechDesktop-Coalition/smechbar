@@ -417,7 +417,7 @@ clicked_item(AppClient *client, cairo_t *cr, Container *container) {
         set_textarea_inactive();
         launch_command(data->launcher->exec);
         client_close_threaded(app, client);
-        xcb_flush(app->connection);
+        platform_flush(app);
         app->grab_window = -1;
     }
 }
@@ -625,7 +625,7 @@ clicked_open_folder_button(AppClient *client, cairo_t *cr, Container *container)
     auto *data = (ButtonData *) container->user_data;
     set_textarea_inactive();
     client_close_threaded(client->app, client);
-    xcb_flush(app->connection);
+    platform_flush(app);
     app->grab_window = -1;
     
     std::vector<std::string> commands = {"xdg-open", "thunar", "dolphin", "Thunar", "dolphin"};
@@ -662,7 +662,7 @@ clicked_open_file_manager(AppClient *client, cairo_t *cr, Container *container) 
     }
     set_textarea_inactive();
     client_close_threaded(client->app, client);
-    xcb_flush(app->connection);
+    platform_flush(app);
     app->grab_window = -1;
 }
 
@@ -714,8 +714,8 @@ when_key_event(AppClient *client,
         client_close(app, app_menu_client);
         app->grab_window = -1;
         xcb_ungrab_button(app->connection, XCB_BUTTON_INDEX_ANY, app->grab_window, XCB_MOD_MASK_ANY);
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_flush(app);
+        platform_sync(app);
         
         set_textarea_active();
         start_search_menu();
@@ -725,9 +725,9 @@ when_key_event(AppClient *client,
         set_textarea_active();
     } else if (keysym == XKB_KEY_Escape) {
         client_close(app, app_menu_client);
-        xcb_flush(app->connection);
+        platform_flush(app);
         app->grab_window = -1;
-        xcb_aux_sync(app->connection);
+        platform_sync(app);
         set_textarea_inactive();
     } else if (keysym == XKB_KEY_Up) {
         auto scroll_pane = container_by_name("scroll_pane", client->root);
@@ -1157,9 +1157,9 @@ void live_tiles_resize_popup(AppClient *client, cairo_t *cr, Container *containe
         
         client_show(app, popup);
         
-        xcb_set_input_focus(app->connection, XCB_NONE, popup->window, XCB_CURRENT_TIME);
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_focus(app, popup, false);
+        platform_flush(app);
+        platform_sync(app);
     }
 }
 
@@ -1313,9 +1313,9 @@ right_clicked_application(AppClient *client, cairo_t *cr, Container *container) 
         
         client_show(app, popup);
         
-        xcb_set_input_focus(app->connection, XCB_NONE, popup->window, XCB_CURRENT_TIME);
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_focus(app, popup, false);
+        platform_flush(app);
+        platform_sync(app);
     }
 }
 
@@ -1447,9 +1447,9 @@ right_clicked_live_tile(AppClient *client, cairo_t *cr, Container *container) {
         
         client_show(app, popup);
         
-        xcb_set_input_focus(app->connection, XCB_NONE, popup->window, XCB_CURRENT_TIME);
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_focus(app, popup, false);
+        platform_flush(app);
+        platform_sync(app);
     }
 }
 
@@ -1829,9 +1829,9 @@ clicked_open_power_menu(AppClient *client, cairo_t *cr, Container *container) {
         
         client_show(app, popup);
         
-        xcb_set_input_focus(app->connection, XCB_NONE, popup->window, XCB_CURRENT_TIME);
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_focus(app, popup, false);
+        platform_flush(app);
+        platform_sync(app);
     }
 }
 
@@ -3024,8 +3024,8 @@ void start_app_menu(bool autoclose) {
         client_show(app, client);
         if (winbar_settings->search_behaviour == "Default")
             set_textarea_active();
-        xcb_set_input_focus(app->connection, XCB_NONE, client->window, XCB_CURRENT_TIME);
-        xcb_flush(app->connection);
-        xcb_aux_sync(app->connection);
+        platform_focus(app, client, false);
+        platform_flush(app);
+        platform_sync(app);
     }
 }

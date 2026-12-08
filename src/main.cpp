@@ -195,7 +195,7 @@ int main_actual(int argc, char *argv[]) {
       client_show(app, taskbar);
     }
 
-    xcb_set_input_focus(app->connection, XCB_INPUT_FOCUS_PARENT, taskbar->window, XCB_CURRENT_TIME);
+    platform_focus(app, taskbar, true);
     
     if (first++ == 0) {
         dbus_start(DBUS_BUS_SESSION);

@@ -893,6 +893,6 @@ void start_pinned_icon_editor(Container *icon_container, bool creating) {
         xcb_ewmh_set_wm_name(&app->ewmh, client->window, title.length(), title.c_str());
         client_show(app, client);
         client->when_closed = closed_pinned_icon;
-        xcb_set_input_focus(app->connection, XCB_INPUT_FOCUS_PARENT, client->window, XCB_CURRENT_TIME);
+        platform_focus(app, client, true);
     }
 }

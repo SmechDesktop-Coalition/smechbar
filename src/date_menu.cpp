@@ -570,7 +570,7 @@ clicked_agenda(AppClient *client, cairo_t *cr, Container *container) {
                                     value_list_resize[2],
                                     value_list_resize[3]);
         }
-        xcb_flush(app->connection);
+        platform_flush(app);
         agenda_showing = !agenda_showing;
         winbar_settings->show_agenda = agenda_showing;
     }

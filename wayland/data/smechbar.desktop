@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SmechBar
+Comment=SmechDesktop taskbar (Wayland front end of the Winbar fork)
+Exec=/usr/bin/smechbar
+TryExec=/usr/bin/smechbar
+NoDisplay=true
+OnlyShowIn=SmechDesktop;
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management

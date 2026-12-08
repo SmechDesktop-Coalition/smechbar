@@ -1,0 +1,7 @@
+smechbar (0.1.0) resolute; urgency=medium
+
+  * Initial release: Wayland front end (layer-shell dock, KWin window list
+    through org_kde_plasma_window_management, brand colors, start button,
+    clock) inside the Winbar fork.
+
+ -- Smech <smech@smech.xyz>  Tue, 08 Dec 2026 22:30:00 +0200

@@ -1,0 +1,25 @@
+Source: smechbar
+Section: x11
+Priority: optional
+Maintainer: Smech <smech@smech.xyz>
+Build-Depends: debhelper-compat (= 13),
+ libcairo2-dev,
+ libpango1.0-dev,
+ libwayland-bin,
+ libwayland-dev,
+ pkgconf,
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/jmanc3/winbar
+
+Package: smechbar
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends},
+Recommends: smechdesktop-generic
+Description: Wayland taskbar for SmechDesktop (fork of Winbar)
+ SmechBar is the Wayland front end of a fork of jmanc3/winbar. It docks at the
+ bottom of the screen with wlr-layer-shell and shows a task list through KWin's
+ org_kde_plasma_window_management protocol, plus a start button and a clock.
+ It takes its colors from smechdesktop-brand when SmechDesktop is installed.
+ .
+ This is an early milestone: Winbar's menus and system tray are not ported yet.

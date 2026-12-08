@@ -4,6 +4,7 @@ Name=SmechBar
 Comment=SmechDesktop taskbar (Wayland front end of the Winbar fork)
 Exec=/usr/bin/smechbar
 TryExec=/usr/bin/smechbar
-NoDisplay=true
 OnlyShowIn=SmechDesktop;
+# KWin withholds this private protocol from clients that do not list it here.  Do NOT add NoDisplay=true: KWin
+# finds this file through KApplicationTrader, which skips hidden entries.
 X-KDE-Wayland-Interfaces=org_kde_plasma_window_management

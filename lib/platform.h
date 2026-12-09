@@ -31,3 +31,18 @@ void platform_window_activate(App *app, PlatformWindowId window);
 
 // Ask a window to close itself.  X11: EWMH _NET_CLOSE_WINDOW.  Wayland: org_kde_plasma_window.close.
 void platform_window_close(App *app, PlatformWindowId window);
+
+// Events about other applications' windows, delivered to the task list.  Register once; the backend calls these
+// from its event loop.  X11: decoded from Map/Unmap/Configure/PropertyNotify (_NET_WM_NAME, WM_CLASS,
+// _GTK_FRAME_EXTENTS, _NET_WM_STATE).  Wayland (KWin): decoded from org_kde_plasma_window events
+// (title_changed, app_id_changed, state_changed, geometry).  A NULL member is allowed and means "ignore".
+struct PlatformWindowEvents {
+    void (*title_changed)(PlatformWindowId window);
+    void (*class_changed)(PlatformWindowId window);
+    void (*frame_extents_changed)(PlatformWindowId window, int left, int right, int top, int bottom);
+    void (*state_changed)(PlatformWindowId window, bool wants_attention, bool fullscreen);
+    void (*geometry_changed)(PlatformWindowId window, int width, int height);
+    void (*mapped_changed)(PlatformWindowId window, bool mapped);
+};
+
+void platform_window_events_register(App *app, const PlatformWindowEvents *events);

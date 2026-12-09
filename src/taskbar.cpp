@@ -4526,235 +4526,112 @@ std::string uriToFilePath(const std::string& uri) {
     return uri;  // return as-is if no "file://" prefix
 }
 
+// ---- window events from the platform seam (lib/platform.h: PlatformWindowEvents) ----
+// The X11 backend decodes map/unmap/configure/property events of other applications' windows and calls these;
+// the Wayland backend will call the same functions from org_kde_plasma_window events.
+template<class F>
+static void
+with_window_data(PlatformWindowId id, F f) {
+    auto client = client_by_name(app, "taskbar");
+    if (!client || !client->root)
+        return;
+    auto icons = container_by_name("icons", client->root);
+    if (!icons)
+        return;
+    for (auto icon: icons->children) {
+        auto *data = static_cast<LaunchableButton *>(icon->user_data);
+        for (auto windows_data: data->windows_data_list)
+            if (windows_data->id == id)
+                f(client, data, windows_data);
+    }
+}
+
+static void
+taskbar_window_title_changed(PlatformWindowId window) {
+    update_window_title_name((xcb_window_t) window);
+}
+
+static void
+taskbar_window_class_changed(PlatformWindowId) {
+    late_classes_update(app, client_by_name(app, "taskbar"), nullptr, nullptr);
+}
+
+static void
+taskbar_window_frame_extents_changed(PlatformWindowId window, int left, int right, int top, int bottom) {
+    with_window_data(window, [&](AppClient *, LaunchableButton *, auto *windows_data) {
+        windows_data->gtk_left_margin = left;
+        windows_data->gtk_right_margin = right;
+        windows_data->gtk_top_margin = top;
+        windows_data->gtk_bottom_margin = bottom;
+    });
+}
+
+static void
+taskbar_window_state_changed(PlatformWindowId window, bool wants_attention, bool fullscreen) {
+    with_window_data(window, [&](AppClient *client, LaunchableButton *data, auto *windows_data) {
+        if (wants_attention) {
+            client_create_animation(app, client, &data->wants_attention_amount, data->lifetime, 0, 10000, 0, 1);
+        } else {
+            client_create_animation(app, client, &data->wants_attention_amount, data->lifetime, 0, 0, nullptr, 0);
+        }
+        windows_data->wants_attention = wants_attention;
+    });
+    if (active_window == window)
+        set_fullscreen_covering(fullscreen);
+}
+
+static void
+taskbar_window_geometry_changed(PlatformWindowId window, int width, int height) {
+    with_window_data(window, [&](AppClient *, LaunchableButton *, auto *windows_data) {
+        // update the size of the thumbnail surfaces
+        if (windows_data->window_surface && (width != windows_data->width || height != windows_data->height)) {
+            windows_data->width = width;
+            windows_data->height = height;
+            cairo_xcb_surface_set_size(windows_data->window_surface, windows_data->width, windows_data->height);
+            
+            cairo_surface_destroy(windows_data->raw_thumbnail_surface);
+            cairo_destroy(windows_data->raw_thumbnail_cr);
+            cairo_surface_destroy(windows_data->scaled_thumbnail_surface);
+            cairo_destroy(windows_data->scaled_thumbnail_cr);
+            
+            auto taskbar = client_by_name(app, "taskbar");
+            windows_data->raw_thumbnail_surface = accelerated_surface(app, taskbar, windows_data->width,
+                                                                      windows_data->height);
+            windows_data->raw_thumbnail_cr = cairo_create(windows_data->raw_thumbnail_surface);
+            windows_data->scaled_thumbnail_surface = accelerated_surface(app, taskbar, option_width,
+                                                                         option_height);
+            windows_data->scaled_thumbnail_cr = cairo_create(windows_data->scaled_thumbnail_surface);
+        }
+    });
+}
+
+static void
+taskbar_window_mapped_changed(PlatformWindowId window, bool mapped) {
+    with_window_data(window, [&](AppClient *client, LaunchableButton *data, auto *windows_data) {
+        windows_data->mapped = mapped;
+        data->animation_bounce_amount = 0;
+        data->animation_bounce_direction = mapped ? 1 : 0;
+        client_create_animation(app, client, &data->animation_bounce_amount, data->lifetime, 0, 2000.2, nullptr, 1);
+    });
+}
+
+static const PlatformWindowEvents taskbar_window_events = {
+        taskbar_window_title_changed,
+        taskbar_window_class_changed,
+        taskbar_window_frame_extents_changed,
+        taskbar_window_state_changed,
+        taskbar_window_geometry_changed,
+        taskbar_window_mapped_changed,
+};
+
+// What is left of the X11-only handler: drag-and-drop selection replies (moves behind the seam with the
+// clipboard/drag-and-drop group).
 static bool
 window_event_handler(App *app, xcb_generic_event_t *event, xcb_window_t window) {
     for (auto c: app->clients)
         if (c->window == window)
             return false;
-    // This will listen to configure notify events and check if it's about a
-    // window we need a thumbnail of and update its size if so.
     switch (XCB_EVENT_RESPONSE_TYPE(event)) {
-        case XCB_CONFIGURE_NOTIFY: {
-            auto *e = (xcb_configure_notify_event_t *) event;
-            if (auto client = client_by_name(app, "taskbar")) {
-                if (client->root) {
-                    if (auto icons = container_by_name("icons", client->root)) {
-                        for (auto icon: icons->children) {
-                            auto *data = static_cast<LaunchableButton *>(icon->user_data);
-                            for (auto windows_data: data->windows_data_list) {
-                                if (windows_data->id == e->window) {
-                                    // update the size of the surface
-                                    if (windows_data->window_surface && (e->width != windows_data->width ||
-                                                                         e->height != windows_data->height)) {
-                                        windows_data->width = e->width;
-                                        windows_data->height = e->height;
-                                        cairo_xcb_surface_set_size(windows_data->window_surface,
-                                                                   windows_data->width, windows_data->height);
-                                        
-                                        cairo_surface_destroy(windows_data->raw_thumbnail_surface);
-                                        cairo_destroy(windows_data->raw_thumbnail_cr);
-                                        cairo_surface_destroy(windows_data->scaled_thumbnail_surface);
-                                        cairo_destroy(windows_data->scaled_thumbnail_cr);
-                                        
-                                        windows_data->raw_thumbnail_surface = accelerated_surface(app,
-                                                                                                  client_by_name(
-                                                                                                          app,
-                                                                                                          "taskbar"),
-                                                                                                  windows_data->width,
-                                                                                                  windows_data->height);
-                                        windows_data->raw_thumbnail_cr = cairo_create(
-                                                windows_data->raw_thumbnail_surface);
-                                        windows_data->scaled_thumbnail_surface = accelerated_surface(app,
-                                                                                                     client_by_name(
-                                                                                                             app,
-                                                                                                             "taskbar"),
-                                                                                                     option_width,
-                                                                                                     option_height);
-                                        windows_data->scaled_thumbnail_cr = cairo_create(
-                                                windows_data->scaled_thumbnail_surface);
-                                    }
-                                    return false;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            break;
-        }
-        case XCB_PROPERTY_NOTIFY: {
-            auto e = (xcb_property_notify_event_t *) event;
-//            const xcb_get_atom_name_cookie_t &cookie = xcb_get_atom_name(app->connection, e->atom);
-//            xcb_get_atom_name_reply_t *reply = xcb_get_atom_name_reply(app->connection, cookie, nullptr);
-//            char *string = xcb_get_atom_name_name(reply);
-//            printf("%s\n", string);
-            if (e->atom == get_cached_atom(app, "WM_NAME") ||
-                e->atom == get_cached_atom(app, "_NET_WM_NAME")) {
-                update_window_title_name(e->window);
-            } else if (e->atom == get_cached_atom(app, "_NET_WM_NAME") ||
-                       e->atom == get_cached_atom(app, "_NET_WM_NAME")) {
-                update_window_title_name(e->window);
-            } else if (e->atom == get_cached_atom(app, "WM_CLASS")) {
-                late_classes_update(app, client_by_name(app, "taskbar"), nullptr, nullptr);
-            } else if (e->atom == get_cached_atom(app, "_NET_WM_CLASS")) {
-                late_classes_update(app, client_by_name(app, "taskbar"), nullptr, nullptr);
-            } else if (e->atom == get_cached_atom(app, "_GTK_FRAME_EXTENTS")) {
-                if (auto client = client_by_name(app, "taskbar")) {
-                    if (client->root) {
-                        if (auto icons = container_by_name("icons", client->root)) {
-                            for (auto icon: icons->children) {
-                                auto *data = static_cast<LaunchableButton *>(icon->user_data);
-                                for (auto windows_data: data->windows_data_list) {
-                                    if (windows_data->id == e->window) {
-                                        auto cookie = xcb_get_property(app->connection, 0, e->window,
-                                                                       get_cached_atom(app, "_GTK_FRAME_EXTENTS"),
-                                                                       XCB_ATOM_CARDINAL, 0, 4);
-                                        auto reply = xcb_get_property_reply(app->connection, cookie, nullptr);
-                                        
-                                        if (reply) {
-                                            int length = xcb_get_property_value_length(reply);
-                                            if (length != 0) {
-                                                auto gtkFrameExtents = static_cast<uint32_t *>(xcb_get_property_value(
-                                                        reply));
-                                                windows_data->gtk_left_margin = (int) gtkFrameExtents[0];
-                                                windows_data->gtk_right_margin = (int) gtkFrameExtents[1];
-                                                windows_data->gtk_top_margin = (int) gtkFrameExtents[2];
-                                                windows_data->gtk_bottom_margin = (int) gtkFrameExtents[3];
-                                            }
-                                            free(reply);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            } else if (e->atom == get_cached_atom(app, "_NET_WM_STATE")) {
-                xcb_generic_error_t *err = nullptr;
-                auto cookie = xcb_get_property(app->connection, 0, e->window, get_cached_atom(app, "_NET_WM_STATE"),
-                                               XCB_ATOM_ATOM, 0,
-                                               BUFSIZ);
-                xcb_get_property_reply_t *reply = xcb_get_property_reply(app->connection, cookie, &err);
-                if (reply) {
-                    if (reply->type == XCB_ATOM_ATOM) {
-                        auto *state_atoms = (xcb_atom_t *) xcb_get_property_value(reply);
-                        bool attention = false;
-                        bool found_fullscreen = false;
-                        for (unsigned int a = 0; a < reply->length; a++) {
-                            if (state_atoms[a] == get_cached_atom(app, "_NET_WM_STATE_DEMANDS_ATTENTION")) {
-                                attention = true;
-                                if (auto client = client_by_name(app, "taskbar")) {
-                                    if (client->root) {
-                                        if (auto icons = container_by_name("icons", client->root)) {
-                                            for (auto icon: icons->children) {
-                                                auto *data = static_cast<LaunchableButton *>(icon->user_data);
-                                                for (auto windows_data: data->windows_data_list) {
-                                                    if (windows_data->id == e->window) {
-                                                        client_create_animation(app, client,
-                                                                                &data->wants_attention_amount, data->lifetime, 0, 10000,
-                                                                                0,
-                                                                                1);
-                                                        windows_data->wants_attention = true;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                free(reply);
-                                reply = nullptr;
-                                break;
-                            } else if (state_atoms[a] == get_cached_atom(app, "_NET_WM_STATE_FULLSCREEN")) {
-                                found_fullscreen = true;
-                            }
-                        }
-                        if (active_window == e->window) {
-                            set_fullscreen_covering(found_fullscreen);
-                        }
-                        if (!attention) {
-                            if (auto client = client_by_name(app, "taskbar")) {
-                                if (client->root) {
-                                    if (auto icons = container_by_name("icons", client->root)) {
-                                        for (auto icon: icons->children) {
-                                            auto *data = static_cast<LaunchableButton *>(icon->user_data);
-                                            for (auto windows_data: data->windows_data_list) {
-                                                if (windows_data->id == e->window) {
-                                                    client_create_animation(app, client,
-                                                                            &data->wants_attention_amount, data->lifetime, 0, 0,
-                                                                            nullptr, 0);
-                                                    windows_data->wants_attention = false;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (reply)
-                        free(reply);
-                } else if (e->atom == get_cached_atom(app, "_NET_WM_DESKTOP")) {
-                    // TODO: error check
-                    auto r = xcb_get_property(app->connection, False, e->window,
-                                              get_cached_atom(app, "_NET_WM_DESKTOP"),
-                                              XCB_ATOM_CARDINAL, 0, 32);
-                    auto re = xcb_get_property_reply(app->connection, r, nullptr);
-                    if (re) {
-                        auto current_desktop = reinterpret_cast<uint32_t *>(xcb_get_property_value(re))[0];
-                        free(re);
-                    }
-                }
-                if (err) {
-                    free(err);
-                    err = nullptr;
-                }
-            }
-            break;
-        }
-        case XCB_MAP_NOTIFY: {
-            auto *e = (xcb_map_notify_event_t *) event;
-            if (auto client = client_by_name(app, "taskbar")) {
-                if (client->root) {
-                    if (auto icons = container_by_name("icons", client->root)) {
-                        for (auto icon: icons->children) {
-                            auto *data = static_cast<LaunchableButton *>(icon->user_data);
-                            for (auto windows_data: data->windows_data_list) {
-                                if (windows_data->id == e->window) {
-                                    windows_data->mapped = true;
-                                    data->animation_bounce_amount = 0;
-                                    data->animation_bounce_direction = 1;
-                                    client_create_animation(app, client, &data->animation_bounce_amount, data->lifetime, 0,
-                                                            2000.2, nullptr, 1);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            break;
-        }
-        case XCB_UNMAP_NOTIFY: {
-            auto *e = (xcb_unmap_notify_event_t *) event;
-            if (auto client = client_by_name(app, "taskbar")) {
-                if (client->root) {
-                    if (auto icons = container_by_name("icons", client->root)) {
-                        for (auto icon: icons->children) {
-                            auto *data = static_cast<LaunchableButton *>(icon->user_data);
-                            for (auto windows_data: data->windows_data_list) {
-                                if (windows_data->id == e->window) {
-                                    windows_data->mapped = false;
-                                    data->animation_bounce_amount = 0;
-                                    data->animation_bounce_direction = 0;
-                                    client_create_animation(app, client, &data->animation_bounce_amount, data->lifetime, 0,
-                                                            2000.2, nullptr, 1);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            break;
-        }
         case XCB_SELECTION_NOTIFY: {
             auto *e = (xcb_selection_notify_event_t *) event;
             
@@ -5203,6 +5080,7 @@ create_taskbar(App *app) {
     paint_surface_with_image(
             global->unknown_icon_64, as_resource_path("unknown-64.svg"), 64 * config->dpi, nullptr);
     
+    platform_window_events_register(app, &taskbar_window_events);
     app_create_custom_event_handler(app, INT_MAX, window_event_handler);
     app_timeout_create(app, taskbar, 500, screenshot_active_window, nullptr, const_cast<char *>(__PRETTY_FUNCTION__));
     

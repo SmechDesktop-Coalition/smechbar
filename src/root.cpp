@@ -15,66 +15,13 @@
 #include <mutex>
 #include <cmath>
 
-void update_stacking_order() {
-    xcb_get_property_cookie_t cookie =
-            xcb_get_property(app->connection,
-                             0,
-                             app->screen->root,
-                             get_cached_atom(app, "_NET_CLIENT_LIST_STACKING"),
-                             XCB_ATOM_WINDOW,
-                             0,
-                             -1);
-    
-    xcb_get_property_reply_t *reply = xcb_get_property_reply(app->connection, cookie, NULL);
-    
-    long windows_count = xcb_get_property_value_length(reply) / sizeof(xcb_window_t);
-    auto *windows = (xcb_window_t *) xcb_get_property_value(reply);
-    
-    stacking_order_changed(windows, windows_count);
-    free(reply);
-}
-
 void update_active_window() {
-    xcb_get_property_cookie_t cookie = xcb_get_property(app->connection,
-                                                        0,
-                                                        app->screen->root,
-                                                        get_cached_atom(app, "_NET_ACTIVE_WINDOW"),
-                                                        XCB_ATOM_WINDOW,
-                                                        0,
-                                                        -1);
-    
-    xcb_get_property_reply_t *reply = xcb_get_property_reply(app->connection, cookie, NULL);
-    if (!reply)
-        return;
-    
-    long windows_count = xcb_get_property_value_length(reply) / sizeof(xcb_window_t);
-    auto *windows = (xcb_window_t *) xcb_get_property_value(reply);
-    
-    active_window_changed(windows[0]);
-    
-    free(reply);
+    platform_refresh_active_window(app);
 }
 
 static bool
 root_event_handler(App *app, xcb_generic_event_t *event, xcb_window_t) {
     switch (XCB_EVENT_RESPONSE_TYPE(event)) {
-        case XCB_PROPERTY_NOTIFY: {
-            auto *e = (xcb_property_notify_event_t *) event;
-//            const xcb_get_atom_name_cookie_t &cookie = xcb_get_atom_name(app->connection, e->atom);
-//            xcb_get_atom_name_reply_t *reply = xcb_get_atom_name_reply(app->connection, cookie, NULL);
-//            char *name = xcb_get_atom_name_name(reply);
-//            printf("ATOM: %s\n", name);
-            
-            if (e->atom == get_cached_atom(app, "_NET_CLIENT_LIST_STACKING")) {
-                update_stacking_order();
-            }
-            if (e->atom == get_cached_atom(app, "_NET_CURRENT_DESKTOP")) {
-            //if (e->atom == get_cached_atom(app, "_NET_WM_DESKTOP")) {
-                on_desktop_change();
-            }
-            update_active_window();
-            break;
-        }
         case XCB_BUTTON_PRESS: {
             break;
         }

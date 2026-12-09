@@ -86,7 +86,7 @@ struct ActionCenterButtonData : public IconButton {
 class WindowsData {
 public:
     
-    xcb_window_t id = -1;
+    PlatformWindowId id = -1;
     
     int stacking_index = 1000;
     
@@ -124,7 +124,7 @@ public:
     ScreenInformation *on_screen = nullptr;
     int on_desktop = 0;
     
-    WindowsData(App *app, xcb_window_t window);
+    WindowsData(App *app, PlatformWindowId window);
     
     void take_screenshot();
     
@@ -210,9 +210,9 @@ public:
 AppClient *
 create_taskbar(App *app);
 
-void stacking_order_changed(xcb_window_t *all_windows, int windows_count);
+void stacking_order_changed(const PlatformWindowId *all_windows, int windows_count);
 
-void active_window_changed(xcb_window_t new_active_window);
+void active_window_changed(PlatformWindowId new_active_window);
 
 void remove_non_pinned_icons();
 
@@ -237,7 +237,7 @@ void register_popup(xcb_window_t window);
 
 void taskbar_launch_index(int index);
 
-xcb_window_t get_active_window();
+PlatformWindowId get_active_window();
 
 void update_time(App *app, AppClient *client, Timeout *timeout, void *data);
 

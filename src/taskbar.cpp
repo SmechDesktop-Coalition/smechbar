@@ -58,8 +58,8 @@ struct TaskbarData : UserData {
 };
 
 static Container *active_container = nullptr;
-static xcb_window_t active_window = 0;
-static xcb_window_t backup_active_window = 0;
+static PlatformWindowId active_window = 0;
+static PlatformWindowId backup_active_window = 0;
 static bool someone_is_fullscreen_and_covering = false;
 static bool taskbar_hidden_for_fullscreen = false;
 static bool taskbar_forced_visible_for_start_menu = false;
@@ -2464,7 +2464,7 @@ void update_time(App *app, AppClient *client, Timeout *timeout, void *) {
     }
 }
 
-Container *get_pinned_icon_representing_window(xcb_window_t window) {
+Container *get_pinned_icon_representing_window(PlatformWindowId window) {
     if (auto c = client_by_name(app, "taskbar")) {
         if (auto icons = container_by_name("icons", c->root)) {
             for (Container *container: icons->children) {
@@ -2528,27 +2528,13 @@ void restore_taskbar_after_start_menu() {
     }
 }
 
-void throttled_active_window_changed(xcb_window_t new_active_window) {
+void throttled_active_window_changed(PlatformWindowId new_active_window) {
     defer(active_window = new_active_window);
     if (new_active_window == active_window)
         return;
-    auto cookie = xcb_get_property(app->connection, 0, new_active_window, get_cached_atom(app, "_NET_WM_STATE"),
-                                   XCB_ATOM_ATOM, 0, BUFSIZ);
-    xcb_get_property_reply_t *reply = xcb_get_property_reply(app->connection, cookie, nullptr);
-    if (reply) {
-        if (reply->type == XCB_ATOM_ATOM) {
-            xcb_atom_t *state_atoms = (xcb_atom_t *) xcb_get_property_value(reply);
-            
-            bool found_fullscreen = false;
-            auto fullscreen = get_cached_atom(app, "_NET_WM_STATE_FULLSCREEN");
-            for (unsigned int a = 0; a < reply->length; a++)
-                if (state_atoms[a] == fullscreen)
-                    found_fullscreen = true;
-            set_fullscreen_covering(found_fullscreen);
-        }
-        if (reply)
-            free(reply);
-    }
+    PlatformWindowInfo active_info;
+    if (platform_window_info(app, new_active_window, &active_info))
+        set_fullscreen_covering(active_info.fullscreen);
     auto *new_active_container = get_pinned_icon_representing_window(new_active_window);
     if (new_active_container == active_container)
         return;
@@ -2577,11 +2563,11 @@ void throttled_active_window_changed(xcb_window_t new_active_window) {
     }
 }
 
-void active_window_changed(xcb_window_t new_active_window) {
+void active_window_changed(PlatformWindowId new_active_window) {
 #ifdef TRACY_ENABLE
     ZoneScoped;
 #endif
-    static xcb_window_t target = 0;
+    static PlatformWindowId target = 0;
     static long start = 0;
     target = new_active_window;
     start = app->current;
@@ -3404,7 +3390,7 @@ clicked_right_click_popup(AppClient *client, cairo_t *cr, Container *container) 
     open_settings_menu(SettingsPage::Taskbar);
 }
 
-void add_window(App *app, xcb_window_t window);
+void add_window(App *app, PlatformWindowId window);
 
 static void
 add_item_clicked(AppClient *popup, cairo_t *, Container *) {
@@ -4459,7 +4445,7 @@ update_window_title_name(xcb_window_t window) {
     }
 }
 
-void remove_window(App *app, xcb_window_t window);
+void remove_window(App *app, PlatformWindowId window);
 
 void clear_thumbnails() {
     if (auto client = client_by_name(app, "taskbar")) {
@@ -4470,8 +4456,7 @@ void clear_thumbnails() {
                     for (auto windows_data: data->windows_data_list) {
                         // update the size of the surface
                         if (windows_data->window_surface) {
-                            cairo_xcb_surface_set_size(windows_data->window_surface,
-                                                       windows_data->width, windows_data->height);
+                            platform_window_capture_resize(windows_data->window_surface, windows_data->width, windows_data->height);
                             
                             cairo_surface_destroy(windows_data->raw_thumbnail_surface);
                             cairo_destroy(windows_data->raw_thumbnail_cr);
@@ -4587,7 +4572,7 @@ taskbar_window_geometry_changed(PlatformWindowId window, int width, int height) 
         if (windows_data->window_surface && (width != windows_data->width || height != windows_data->height)) {
             windows_data->width = width;
             windows_data->height = height;
-            cairo_xcb_surface_set_size(windows_data->window_surface, windows_data->width, windows_data->height);
+            platform_window_capture_resize(windows_data->window_surface, windows_data->width, windows_data->height);
             
             cairo_surface_destroy(windows_data->raw_thumbnail_surface);
             cairo_destroy(windows_data->raw_thumbnail_cr);
@@ -4622,266 +4607,91 @@ static const PlatformWindowEvents taskbar_window_events = {
         taskbar_window_state_changed,
         taskbar_window_geometry_changed,
         taskbar_window_mapped_changed,
+        stacking_order_changed,
+        active_window_changed,
+        on_desktop_change,
 };
 
-// What is left of the X11-only handler: drag-and-drop selection replies (moves behind the seam with the
-// clipboard/drag-and-drop group).
-static bool
-window_event_handler(App *app, xcb_generic_event_t *event, xcb_window_t window) {
-    for (auto c: app->clients)
-        if (c->window == window)
-            return false;
-    switch (XCB_EVENT_RESPONSE_TYPE(event)) {
-        case XCB_SELECTION_NOTIFY: {
-            auto *e = (xcb_selection_notify_event_t *) event;
-            
-            if (e->property == XCB_ATOM_NONE) {
-                fprintf(stderr, "kind=error:message=couldn't convert selection");
-                break;
-            }
-            
-            xcb_get_property_cookie_t prop_cookie;
-            xcb_get_property_reply_t *prop_reply;
-            char *data = NULL;
-            
-            /* Request the property */
-            prop_cookie = xcb_get_property(
-                    app->connection,
-                    0,                                 // Delete = False
-                    e->requestor, // The window that is requesting the selection
-                    e->property,  // The property that holds the data
-                    e->target,    // Type of the property
-                    0,                                 // Offset in longs
-                    UINT32_MAX                         // Length in 32-bit words
-            );
-            prop_reply = xcb_get_property_reply(app->connection, prop_cookie, NULL);
-            
-            int len = 0;
-            if (prop_reply && xcb_get_property_value_length(prop_reply) > 0) {
-                data = (char *) xcb_get_property_value(prop_reply);
-                len = xcb_get_property_value_length(prop_reply);
-            }
-            std::string d(data, len);
-            std::istringstream stream(d);
-            std::string line;
-            std::string files;
-            int files_count = 0;
-            while (std::getline(stream, line)) {  // Read line by line
-                if (!line.empty()) {
-                    files += " \"";
-                    files += uriToFilePath(trimnewlines(line));
-                    files += "\"";
-                    files_count++;
-                }
-            }
-            bool result = prop_reply != nullptr;
-            
-            /* Free the property reply */
-            free(prop_reply);
-            
-            auto client = client_by_name(app, "taskbar");
-            
-            xcb_client_message_event_t status_event = {};
-            status_event.response_type = XCB_CLIENT_MESSAGE;
-            status_event.format = 32;
-            status_event.window = client->drag_and_drop_source;
-            status_event.type = get_cached_atom(app, "XdndFinished");
-            status_event.data.data32[0] = client->window; // drag and drop target (us)
-            status_event.data.data32[3] = 0; // drag and drop target (us)
-            status_event.data.data32[2] = 0; // drag and drop target (us)
-            status_event.data.data32[1] = result;
-            status_event.data.data32[2] = get_cached_atom(app, "XdndActionCopy");
-            
-            xcb_send_event(app->connection, false, client->drag_and_drop_source, XCB_EVENT_MASK_NO_EVENT,
-                           reinterpret_cast<const char *> (&status_event));
-            platform_flush(app);
-            
-            bool dropped_on_icon = false;
-            if (auto icons = container_by_name("icons", client->root)) {
-                for (auto icon: icons->children) {
-                    if (icon->state.mouse_hovering && !icon->state.mouse_dragging) {
-                        auto *data = static_cast<LaunchableButton *>(icon->user_data);
-                        if (!data->command_launched_by.empty()) {
-                            dropped_on_icon = true;
-                            launch_command(data->command_launched_by + files);
-                            start_zoom_animation(client, icon);
-                        }
-                        break;
-                    }
-                }
-            }
-            if (!dropped_on_icon && files_count == 1) {
-                // Add a new item, assuming the file *path* will be the 'luancher' command
-                add_item_clicked(nullptr, nullptr, nullptr);
-                if (auto c = client_by_name(app, "pinned_icon_editor")) {
-                    if (auto con = container_by_name("launch_command_field", c->root)) {
-                        auto launch_command_field_data = (TextAreaData *) con->user_data;
-                        launch_command_field_data->state->text = trim_copy(files);
-                    }
-                }
-            }
-            
-            break;
-        }
-        case XCB_CLIENT_MESSAGE: {
-            auto *e = (xcb_client_message_event_t *) event;
-        
-            // Drag and drop stuff from: https://www.acc.umu.se/~vatten/XDND.html
-            if (e->type == get_cached_atom(app, "XdndEnter")) {
-                if (auto client = client_by_name(app, "taskbar")) {
-                    client->drag_and_drop_source = e->data.data32[0];
-                    client->drag_and_drop_version = e->data.data32[1] >> 24;
-                    
-                    unsigned long count = 0;
-                    Atom *formats = nullptr;
-                    Atom real_formats[6];
-                    xcb_get_property_reply_t *reply;
-                    Bool list = e->data.data32[1] & 1;
-                    int format = None;
-                    if (client->drag_and_drop_version > 5)
-                        break;
-                    
-                    if (list) {
-                        xcb_atom_t actualType;
-                        int32_t actualFormat;
-                        uint32_t bytesAfter;
-                        xcb_get_property_cookie_t cookie;
-                        cookie = xcb_get_property(app->connection,
-                                                  0,                    // Delete = False
-                                                  client->drag_and_drop_source,
-                                                  get_cached_atom(app, "XdndTypeList"),
-                                                  XCB_ATOM_ATOM,        // Property type (ATOM = 4 bytes per item)
-                                                  0,
-                                                  UINT32_MAX);          // Equivalent to LONG_MAX
-                        reply = xcb_get_property_reply(app->connection, cookie, NULL);
-                        if (reply) {
-                            actualType = reply->type;
-                            actualFormat = reply->format;
-                            bytesAfter = reply->bytes_after;
-                            count = xcb_get_property_value_length(reply) / sizeof(xcb_atom_t);
-                            formats = static_cast<Atom *>(xcb_get_property_value(reply));
-                        }
-                    } else {
-                        count = 0;
-                        
-                        if (e->data.data32[2] != None)
-                            real_formats[count++] = e->data.data32[2];
-                        if (e->data.data32[3] != None)
-                            real_formats[count++] = e->data.data32[3];
-                        if (e->data.data32[4] != None)
-                            real_formats[count++] = e->data.data32[4];
-                        formats = real_formats;
-                    }
-                    
-                    auto XtextUriList = get_cached_atom(app, "XtextUriList");
-                    auto XtextPlain = get_cached_atom(app, "XtextPlain");
-                    unsigned long i = 0;
-                    client->drag_and_drop_formats.clear();
-                    for (i = 0; i < count; i++) {
-                        xcb_get_atom_name_cookie_t cookie = xcb_get_atom_name(app->connection, formats[i]);
-                        xcb_get_atom_name_reply_t *reply = xcb_get_atom_name_reply(app->connection, cookie, nullptr);
-                        if (reply) {
-                            // Extract the name from the reply
-                            int name_len = xcb_get_atom_name_name_length(reply);
-                            const char *name = xcb_get_atom_name_name(reply);
-                            std::string form(name, name_len);
-                            client->drag_and_drop_formats.push_back(form);
-                            free(reply);
-                        }
-                    }
-                    if (list && reply) {
-                        free(reply);
-                    }
-                    have_drag = true;
-                }
-            } else if (e->type == get_cached_atom(app, "XdndPosition")) {
-                if (auto client = client_by_window(app, e->window)) {
-                    if (client->name == "windows_selector") {
-                        drag_and_dropping = true;
-                    }
-                    uint32_t x = e->data.data32[2] >> 16;
-                    uint32_t y = e->data.data32[2] & 0xffff;
-                
-                    auto cookie = xcb_translate_coordinates(app->connection, app->screen->root, client->window, x, y);
-                    auto reply = xcb_translate_coordinates_reply(app->connection, cookie, nullptr);
-                    if (reply) {
-                        x = reply->dst_x;
-                        y = reply->dst_y;
-                        free(reply);
-                    }
-                
-                    client->motion_event_x = (int) x;
-                    client->motion_event_y = (int) y;
-                    handle_mouse_motion(app, client, client->motion_event_x, client->motion_event_y);
-                    request_refresh(app, client);
-                
-                    xcb_window_t drag_and_drop_source = e->data.data32[0];
-                
-                    xcb_client_message_event_t status_event = {};
-                    status_event.response_type = XCB_CLIENT_MESSAGE;
-                    status_event.format = 32;
-                    status_event.window = drag_and_drop_source;
-                    status_event.type = get_cached_atom(app, "XdndStatus");
-                    status_event.data.data32[0] = client->window; // drag and drop target (us)
-                    status_event.data.data32[2] = 0; // drag and drop target (us)
-                    status_event.data.data32[3] = 0; // drag and drop target (us)
-                    status_event.data.data32[1] = 1;
-                    if (client->drag_and_drop_version >= 2)
-                        status_event.data.data32[4] = get_cached_atom(app, "XdndActionCopy");
-                
-                    auto xcb = app->connection;
-                
-                    xcb_send_event(xcb, false, drag_and_drop_source, XCB_EVENT_MASK_NO_EVENT,
-                                   reinterpret_cast<const char *> (&status_event));
-                    platform_flush(app);
-                }
-            } else if (e->type == get_cached_atom(app, "XdndLeave")) {
-                if (auto client = client_by_window(app, e->window)) {
-                    if (client->name == "windows_selector") {
-                        drag_and_dropping = false;
-                    }
-                    client->motion_event_x = (int) -1;
-                    client->motion_event_y = (int) -1;
-                    handle_mouse_motion(app, client, client->motion_event_x, client->motion_event_y);
-                    request_refresh(app, client);
-                }
-                have_drag = false;
-            } else if (e->type == get_cached_atom(app, "XdndDrop")) {
-                Time time = CurrentTime;
-                if (auto client = client_by_name(app, "taskbar")) {
-                    if (client->drag_and_drop_version >= 1)
-                        time = e->data.data32[2];
-                    std::string form;
-                    for (const auto &format: client->drag_and_drop_formats) {
-                        if (starts_with(format, "text/plain")) {
-                            form = "text/plain";
-                            break;
-                        }
-                    }
-                    for (const auto &format: client->drag_and_drop_formats) {
-                        if (starts_with(format, "text/uri-list")) {
-                            form = "text/uri-list";
-                            break;
-                        }
-                    }
-                    if (!form.empty()) {
-                        xcb_convert_selection(app->connection,
-                                              client_by_name(app, "taskbar")->window,
-                                              get_cached_atom(app, "XdndSelection"),
-                                              get_cached_atom(app, form),
-                                              get_cached_atom(app, "XdndSelection"),
-                                              time
-                        );
-                        platform_flush(app);
-                    }
-                }
-                have_drag = false;
-            }
-            break;
+// ---- drag and drop from the platform seam (lib/platform.h: PlatformDragEvents) ----
+static void
+taskbar_drag_entered() {
+    have_drag = true;
+}
+
+static void
+taskbar_drag_moved(AppClient *client, int x, int y) {
+    if (client->name == "windows_selector")
+        drag_and_dropping = true;
+    client->motion_event_x = x;
+    client->motion_event_y = y;
+    handle_mouse_motion(app, client, client->motion_event_x, client->motion_event_y);
+    request_refresh(app, client);
+}
+
+static void
+taskbar_drag_left(AppClient *client) {
+    if (client) {
+        if (client->name == "windows_selector")
+            drag_and_dropping = false;
+        client->motion_event_x = -1;
+        client->motion_event_y = -1;
+        handle_mouse_motion(app, client, client->motion_event_x, client->motion_event_y);
+        request_refresh(app, client);
+    }
+    have_drag = false;
+}
+
+static void
+taskbar_dropped(const std::string &text) {
+    std::istringstream stream(text);
+    std::string line;
+    std::string files;
+    int files_count = 0;
+    while (std::getline(stream, line)) {  // Read line by line
+        if (!line.empty()) {
+            files += " \"";
+            files += uriToFilePath(trimnewlines(line));
+            files += "\"";
+            files_count++;
         }
     }
-    return false;
+    
+    auto client = client_by_name(app, "taskbar");
+    if (!client)
+        return;
+    
+    bool dropped_on_icon = false;
+    if (auto icons = container_by_name("icons", client->root)) {
+        for (auto icon: icons->children) {
+            if (icon->state.mouse_hovering && !icon->state.mouse_dragging) {
+                auto *data = static_cast<LaunchableButton *>(icon->user_data);
+                if (!data->command_launched_by.empty()) {
+                    dropped_on_icon = true;
+                    launch_command(data->command_launched_by + files);
+                    start_zoom_animation(client, icon);
+                }
+                break;
+            }
+        }
+    }
+    if (!dropped_on_icon && files_count == 1) {
+        // Add a new item, assuming the file *path* will be the 'luancher' command
+        add_item_clicked(nullptr, nullptr, nullptr);
+        if (auto c = client_by_name(app, "pinned_icon_editor")) {
+            if (auto con = container_by_name("launch_command_field", c->root)) {
+                auto launch_command_field_data = (TextAreaData *) con->user_data;
+                launch_command_field_data->state->text = trim_copy(files);
+            }
+        }
+    }
 }
+
+static const PlatformDragEvents taskbar_drag_events = {
+        taskbar_drag_entered,
+        taskbar_drag_moved,
+        taskbar_drag_left,
+        taskbar_dropped,
+};
 
 void screenshot_active_window(App *app, AppClient *client, Timeout *, void *user_data) {
     if (auto client = client_by_name(app, "taskbar")) {
@@ -5081,7 +4891,7 @@ create_taskbar(App *app) {
             global->unknown_icon_64, as_resource_path("unknown-64.svg"), 64 * config->dpi, nullptr);
     
     platform_window_events_register(app, &taskbar_window_events);
-    app_create_custom_event_handler(app, INT_MAX, window_event_handler);
+    platform_drag_register(app, &taskbar_drag_events);
     app_timeout_create(app, taskbar, 500, screenshot_active_window, nullptr, const_cast<char *>(__PRETTY_FUNCTION__));
     
     // Lay it out
@@ -5094,11 +4904,9 @@ create_taskbar(App *app) {
     
     update_taskbar_volume_icon();
     
-    uint32_t version = 5;
-    xcb_change_property(app->connection, XCB_PROP_MODE_REPLACE, taskbar->window, get_cached_atom(app, "XdndAware"),
-                        XCB_ATOM_ATOM, 32, 1, &version);
+    platform_drag_accept(app, taskbar);
     
-    update_active_window();
+    platform_refresh_active_window(app);
     
     /*
     inotify_fd = inotify_init1(IN_NONBLOCK);
@@ -5111,65 +4919,11 @@ create_taskbar(App *app) {
     return taskbar;
 }
 
-std::string
-class_name(App *app, xcb_window_t window) {
-#ifdef TRACY_ENABLE
-    ZoneScoped;
-#endif
-    xcb_generic_error_t *error = NULL;
-    xcb_get_property_cookie_t c = xcb_icccm_get_wm_class_unchecked(app->connection, window);
-    xcb_get_property_reply_t *r = xcb_get_property_reply(app->connection, c, &error);
-    
-    if (error) {
-        std::free(error);
-    } else if (r) {
-        xcb_icccm_get_wm_class_reply_t wm_class;
-        if (xcb_icccm_get_wm_class_from_reply(&wm_class, r)) {
-            std::string name;
-            
-            if (wm_class.class_name) {
-                name = std::string(wm_class.class_name);
-                if (name.empty()) {
-                    name = std::string(wm_class.instance_name);
-                }
-            } else if (wm_class.instance_name) {
-                name = std::string(wm_class.instance_name);
-            } else {
-            }
-            xcb_icccm_get_wm_class_reply_wipe(&wm_class);
-            
-            std::for_each(name.begin(), name.end(), [](char &c) { c = std::tolower(c); });
-            
-            return name;
-        } else {
-            std::free(r);
-        }
-    }
-    return "";
-}
-
-std::string get_reply_string(xcb_ewmh_get_utf8_strings_reply_t *reply) {
-    std::string str;
-    if (reply) {
-        str = std::string(reply->strings, reply->strings_len);
-        xcb_ewmh_get_utf8_strings_reply_wipe(reply);
-    }
-    return str;
-}
-
-std::string get_icon_name(xcb_window_t win) {
-    xcb_ewmh_get_utf8_strings_reply_t utf8_reply{};
-    if (xcb_ewmh_get_wm_icon_name_reply(&app->ewmh, xcb_ewmh_get_wm_icon_name(&app->ewmh, win), &utf8_reply, nullptr)) {
-        return get_reply_string(&utf8_reply);
-    }
-    return "";
-}
-
 static inline void rtrim(std::string &s) {
     s.erase(std::find_if(s.rbegin(), s.rend(), [](int ch) { return !std::isspace(ch); }).base(), s.end());
 }
 
-std::string find_icon_string_from_window_properties(xcb_window_t window);
+std::string find_icon_string_from_window_properties(const std::string &title);
 
 std::string get_steam_launch_command(const std::string& app_name) {
     const std::string prefix = "steam_icon_";
@@ -5178,43 +4932,16 @@ std::string get_steam_launch_command(const std::string& app_name) {
     return "";
 }
 
-void add_window(App *app, xcb_window_t window) {
+void add_window(App *app, PlatformWindowId window) {
 #ifdef TRACY_ENABLE
     ZoneScoped;
 #endif
-    // Exit the function if the window type is not something a dock should display
-    xcb_get_property_cookie_t cookie = xcb_ewmh_get_wm_window_type_unchecked(&app->ewmh, window);
-    xcb_ewmh_get_atoms_reply_t atoms_reply_data;
-    if (xcb_ewmh_get_wm_window_type_reply(&app->ewmh, cookie, &atoms_reply_data, nullptr)) {
-        for (unsigned short i = 0; i < atoms_reply_data.atoms_len; i++) {
-            if (atoms_reply_data.atoms[i] == get_cached_atom(app, "_NET_WM_WINDOW_TYPE_DESKTOP")) {
-                xcb_ewmh_get_atoms_reply_wipe(&atoms_reply_data);
-                return;
-            } else if (atoms_reply_data.atoms[i] == get_cached_atom(app, "_NET_WM_WINDOW_TYPE_DROPDOWN_MENU")) {
-                xcb_ewmh_get_atoms_reply_wipe(&atoms_reply_data);
-                return;
-            } else if (atoms_reply_data.atoms[i] == get_cached_atom(app, "_NET_WM_WINDOW_TYPE_POPUP_MENU")) {
-                xcb_ewmh_get_atoms_reply_wipe(&atoms_reply_data);
-                return;
-            } else if (atoms_reply_data.atoms[i] == get_cached_atom(app, "_NET_WM_WINDOW_TYPE_TOOLTIP")) {
-                xcb_ewmh_get_atoms_reply_wipe(&atoms_reply_data);
-                return;
-            } else if (atoms_reply_data.atoms[i] == get_cached_atom(app, "_NET_WM_WINDOW_TYPE_COMBO")) {
-                xcb_ewmh_get_atoms_reply_wipe(&atoms_reply_data);
-                return;
-            } else if (atoms_reply_data.atoms[i] == get_cached_atom(app, "_NET_WM_WINDOW_TYPE_DND")) {
-                xcb_ewmh_get_atoms_reply_wipe(&atoms_reply_data);
-                return;
-            } else if (atoms_reply_data.atoms[i] == get_cached_atom(app, "_NET_WM_WINDOW_TYPE_DOCK")) {
-                xcb_ewmh_get_atoms_reply_wipe(&atoms_reply_data);
-                return;
-            } else if (atoms_reply_data.atoms[i] == get_cached_atom(app, "_NET_WM_WINDOW_TYPE_NOTIFICATION")) {
-                xcb_ewmh_get_atoms_reply_wipe(&atoms_reply_data);
-                return;
-            }
-        }
-        xcb_ewmh_get_atoms_reply_wipe(&atoms_reply_data);
-    }
+    PlatformWindowInfo info;
+    platform_window_info(app, window, &info);
+    
+    // Exit the function if the window is something a dock should not display (window type, skip-taskbar, ...)
+    if (!info.show_in_taskbar)
+        return;
     
     bool is_ours = false;
     bool skip_taskbar = true;
@@ -5230,45 +4957,11 @@ void add_window(App *app, xcb_window_t window) {
     if (is_ours && skip_taskbar)
         return;
     
-    xcb_generic_error_t *err = nullptr;
-    cookie = xcb_get_property(app->connection, 0, window, get_cached_atom(app, "_NET_WM_STATE"), XCB_ATOM_ATOM, 0,
-                              BUFSIZ);
-    xcb_get_property_reply_t *reply = xcb_get_property_reply(app->connection, cookie, &err);
-    if (reply) {
-        if (reply->type == XCB_ATOM_ATOM) {
-            xcb_atom_t *state_atoms = (xcb_atom_t *) xcb_get_property_value(reply);
-            for (unsigned int a = 0; a < reply->length; a++) {
-                // TODO: on first launch xterm has this true????
-                if (state_atoms[a] == get_cached_atom(app, "_NET_WM_STATE_SKIP_TASKBAR")) {
-                    free(reply);
-                    return;
-                } else if (state_atoms[a] == get_cached_atom(app, "_NET_WM_STATE_SKIP_PAGER")) {
-                    free(reply);
-                    return;
-                } else if (state_atoms[a] ==
-                           get_cached_atom(app, "_NET_WM_STATE_DEMANDS_ATTENTION")) {
-                }
-            }
-        }
-        free(reply);
-    }
-    if (err) {
-        free(err);
-        err = nullptr;
+    if (!winbar_settings->show_windows_from_all_desktops && info.desktop != -1) {
+        if (desktops_current(app) != info.desktop)
+            return;
     }
     
-    if (!winbar_settings->show_windows_from_all_desktops) {
-        xcb_get_property_cookie_t co = xcb_ewmh_get_wm_desktop(&app->ewmh, window);
-        uint32_t desktop_window_is_on = 0;
-        if (xcb_ewmh_get_wm_desktop_reply(&app->ewmh, co, &desktop_window_is_on, NULL)) {
-            int active_desktop = desktops_current(app);
-            if (active_desktop != desktop_window_is_on) {
-                return;
-            }
-        }
-    }
-    
-    std::vector<xcb_window_t> old_windows;
     AppClient *client = client_by_name(app, "taskbar");
     if (!client)
         return;
@@ -5279,9 +4972,7 @@ void add_window(App *app, xcb_window_t window) {
     if (!icons)
         return;
     
-    xcb_get_property_cookie_t prop_cookie = xcb_ewmh_get_wm_pid(&app->ewmh, window);
-    uint32_t pid = -1;
-    xcb_ewmh_get_wm_pid_reply(&app->ewmh, prop_cookie, &pid, NULL);
+    long pid = info.pid;
     std::string command_launched_by_line;
     if (pid != -1) {
         std::ifstream cmdline("/proc/" + std::to_string(pid) + "/cmdline");
@@ -5303,7 +4994,7 @@ void add_window(App *app, xcb_window_t window) {
     }
     rtrim(command_launched_by_line);
     
-    std::string window_class_name = class_name(app, window);
+    std::string window_class_name = info.app_class;
     if (window_class_name.empty()) {
         window_class_name = command_launched_by_line;
         if (window_class_name.empty())
@@ -5324,11 +5015,8 @@ void add_window(App *app, xcb_window_t window) {
                 continue;
             }
             out:
-            if (!is_ours) {
-                const uint32_t values[] = {XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE};
-                xcb_change_window_attributes(app->connection, window, XCB_CW_EVENT_MASK, values);
-                platform_flush(app);
-            }
+            if (!is_ours)
+                platform_window_watch(app, window);
             
             data->attempting_to_launch_first_window = false;
             data->windows_data_list.push_back(new WindowsData(app, window));
@@ -5344,11 +5032,8 @@ void add_window(App *app, xcb_window_t window) {
         }
     }
     
-    if (!is_ours) {
-        const uint32_t values[] = {XCB_EVENT_MASK_STRUCTURE_NOTIFY | XCB_EVENT_MASK_PROPERTY_CHANGE};
-        xcb_change_window_attributes(app->connection, window, XCB_CW_EVENT_MASK, values);
-        platform_flush(app);
-    }
+    if (!is_ours)
+        platform_window_watch(app, window);
     Container *other_with_same_class = nullptr;
     bool has_launch_command = false;
     for (auto c: icons->children) {
@@ -5442,7 +5127,7 @@ void add_window(App *app, xcb_window_t window) {
     }
     
     if (path.empty()) {
-        std::string icon = find_icon_string_from_window_properties(window);
+        std::string icon = find_icon_string_from_window_properties(info.title);
         if (!icon.empty()) {
             std::vector<IconTarget> targets;
             targets.emplace_back(IconTarget(icon));
@@ -5454,15 +5139,7 @@ void add_window(App *app, xcb_window_t window) {
     }
     
     if (path.empty()) {
-        auto get_wm_icon_name_cookie = xcb_icccm_get_wm_icon_name(app->connection, window);
-        xcb_icccm_get_text_property_reply_t prop;
-        uint8_t success = xcb_icccm_get_wm_icon_name_reply(app->connection, get_wm_icon_name_cookie, &prop, nullptr);
-        if (success) {
-            icon_name = std::string(prop.name, prop.name_len);
-            xcb_icccm_get_text_property_reply_wipe(&prop);
-        } else {
-            icon_name = get_icon_name(window);
-        }
+        icon_name = info.icon_name_hint;
         if (!icon_name.empty()) {
             std::vector<IconTarget> targets;
             targets.emplace_back(IconTarget(icon_name));
@@ -5473,19 +5150,13 @@ void add_window(App *app, xcb_window_t window) {
         }
     }
     if (path.empty()) {
-        xcb_generic_error_t *error = NULL;
-        xcb_get_property_cookie_t c = xcb_icccm_get_text_property_unchecked(app->connection, window,
-                                                                            get_cached_atom(app,
-                                                                                            "_GTK_APPLICATION_ID"));
-        xcb_icccm_get_text_property_reply_t props;
-        if (xcb_icccm_get_text_property_reply(app->connection, c, &props, nullptr)) {
-            data->icon_name = std::string(props.name, props.name_len);
+        if (!info.app_id_hint.empty()) {
+            data->icon_name = info.app_id_hint;
             std::vector<IconTarget> targets;
             targets.emplace_back(IconTarget(data->icon_name));
             search_icons(targets);
             pick_best(targets, icon_width(client));
             path = targets[0].best_full_path;
-            xcb_icccm_get_text_property_reply_wipe(&props);
         }
     }
     
@@ -5515,59 +5186,33 @@ void add_window(App *app, xcb_window_t window) {
     if (!path.empty()) {
         load_icon_full_path(app, client, &data->surface__, path, icon_width(client));
     } else {
-        xcb_generic_error_t *error;
-        xcb_get_property_cookie_t c = xcb_ewmh_get_wm_icon(&app->ewmh, window);
-        
-        xcb_ewmh_get_wm_icon_reply_t wm_icon;
-        memset(&wm_icon, 0, sizeof(xcb_ewmh_get_wm_icon_reply_t));
-        xcb_ewmh_get_wm_icon_reply(&app->ewmh, c, &wm_icon, &error);
-        
-        if (error) {
-            std::free(error);
+        if (!info.raw_icon.argb.empty()) {
+            uint32_t width = info.raw_icon.width;
+            uint32_t height = info.raw_icon.height;
+            auto stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, width);
+            auto surface = cairo_image_surface_create_for_data(
+                    (unsigned char *) info.raw_icon.argb.data(), CAIRO_FORMAT_ARGB32, width, height, stride);
+            
+            cairo_pattern_t *pattern = cairo_pattern_create_for_surface(surface);
+            cairo_pattern_set_filter(pattern, CAIRO_FILTER_BEST);
+            
+            data->surface__ = accelerated_surface(app, client, icon_width(client), icon_width(client));
+            cairo_t *cr = cairo_create(data->surface__);
+            
+            cairo_save(cr);
+            double taskbar_icon_size = icon_width(client);
+            cairo_scale(cr, taskbar_icon_size / (width), taskbar_icon_size / (width));
+            cairo_set_source(cr, pattern);
+            cairo_paint(cr);
+            cairo_restore(cr);
+            
+            cairo_destroy(cr);
+            cairo_pattern_destroy(pattern);
+            cairo_surface_destroy(surface);
+        } else {
             data->surface__ = accelerated_surface(app, client, icon_width(client), icon_width(client));
             paint_surface_with_image(data->surface__, as_resource_path("unknown-24.svg"),
                                      icon_width(client), nullptr);
-        } else {
-            if (0 < xcb_ewmh_get_wm_icon_length(&wm_icon)) {
-                uint32_t width = 0;
-                uint32_t height = 0;
-                uint32_t *icon_data = NULL;
-                
-                xcb_ewmh_wm_icon_iterator_t iter = xcb_ewmh_get_wm_icon_iterator(&wm_icon);
-                for (; iter.rem; xcb_ewmh_get_wm_icon_next(&iter)) {
-                    if (iter.width > width) {
-                        width = iter.width;
-                        height = iter.height;
-                        icon_data = iter.data;
-                        if (width >= 24) {
-                            break;
-                        }
-                    }
-                }
-                auto stride = cairo_format_stride_for_width(CAIRO_FORMAT_ARGB32, width);
-                auto surface = cairo_image_surface_create_for_data(
-                        (unsigned char *) icon_data, CAIRO_FORMAT_ARGB32, width, height, stride);
-                
-                cairo_pattern_t *pattern = cairo_pattern_create_for_surface(surface);
-                cairo_pattern_set_filter(pattern, CAIRO_FILTER_BEST);
-                
-                data->surface__ = accelerated_surface(app, client, icon_width(client), icon_width(client));
-                cairo_t *cr = cairo_create(data->surface__);
-                
-                cairo_save(cr);
-                double taskbar_icon_size = icon_width(client);
-                cairo_scale(cr, taskbar_icon_size / (width), taskbar_icon_size / (width));
-                cairo_set_source(cr, pattern);
-                cairo_paint(cr);
-                cairo_restore(cr);
-                
-                cairo_destroy(cr);
-                xcb_ewmh_get_wm_icon_reply_wipe(&wm_icon);
-            } else {
-                data->surface__ = accelerated_surface(app, client, icon_width(client), icon_width(client));
-                paint_surface_with_image(data->surface__, as_resource_path("unknown-24.svg"),
-                                         icon_width(client), nullptr);
-            }
         }
     }
     
@@ -5576,12 +5221,11 @@ void add_window(App *app, xcb_window_t window) {
     update_pinned_items_file(false);
  }
 
-void remove_window(App *app, xcb_window_t window) {
+void remove_window(App *app, PlatformWindowId window) {
 #ifdef TRACY_ENABLE
     ZoneScoped;
 #endif
     
-    std::vector<xcb_window_t> old_windows;
     AppClient *entity = client_by_name(app, "taskbar");
     if (!entity)
         return;
@@ -5680,19 +5324,19 @@ void remove_window(App *app, xcb_window_t window) {
     request_refresh(app, entity);
 }
 
-void stacking_order_changed(xcb_window_t *all_windows, int windows_count) {
+void stacking_order_changed(const PlatformWindowId *all_windows, int windows_count) {
 #ifdef TRACY_ENABLE
     ZoneScoped;
 #endif
     
-    std::vector<xcb_window_t> new_windows;
+    std::vector<PlatformWindowId> new_windows;
     for (int i = 0; i < windows_count; i++) {
         if (all_windows[i] != 0) {
             new_windows.push_back(all_windows[i]);
         }
     }
     
-    std::vector<xcb_window_t> old_windows;
+    std::vector<PlatformWindowId> old_windows;
     AppClient *entity = client_by_name(app, "taskbar");
     if (!entity)
         return;
@@ -5708,7 +5352,7 @@ void stacking_order_changed(xcb_window_t *all_windows, int windows_count) {
         for (auto window_data: data->windows_data_list) {
             old_windows.emplace_back(window_data->id);
             for (int i = 0; i < new_windows.size(); i++) {
-                xcb_window_t id = new_windows[i];
+                PlatformWindowId id = new_windows[i];
                 if (window_data->id == id) {
                     window_data->stacking_index = i;
                 }
@@ -5727,7 +5371,7 @@ void stacking_order_changed(xcb_window_t *all_windows, int windows_count) {
     }
     
     for (int i = 0; i < old_windows.size(); i++) {
-        xcb_window_t old_window = old_windows[i];
+        PlatformWindowId old_window = old_windows[i];
         bool found = false;
         for (auto new_window: new_windows)
             if (old_window == new_window)
@@ -6093,8 +5737,10 @@ late_classes_update(App *app, AppClient *client, Timeout *timeout, void *data) {
         // since when windows don't have real classes on them we set their names to their class.
         // they should only be stacked by one
         if (data->windows_data_list.size() == 1) {
-            xcb_window_t id = data->windows_data_list[0]->id;
-            auto name = class_name(app, id);
+            PlatformWindowId id = data->windows_data_list[0]->id;
+            PlatformWindowInfo class_info;
+            platform_window_info(app, id, &class_info);
+            auto name = class_info.app_class;
             if (name.empty()) {
                 name = data->command_launched_by;
                 if (name.empty()) name = std::to_string(id);
@@ -6213,61 +5859,35 @@ void update_pinned_items_icon() {
     }
 }
 
-WindowsData::WindowsData(App *app, xcb_window_t window) {
+WindowsData::WindowsData(App *app, PlatformWindowId window) {
     option_width = 217 * 1.2 * config->dpi;
     option_height = 144 * 1.2 * config->dpi;
     
     id = window;
     
-    auto cookie = xcb_get_property(app->connection, 0, id, get_cached_atom(app, "_GTK_FRAME_EXTENTS"),
-                                   XCB_ATOM_CARDINAL, 0, 4);
-    auto reply = xcb_get_property_reply(app->connection, cookie, nullptr);
+    PlatformWindowInfo info;
+    bool exists = platform_window_info(app, window, &info);
+    gtk_left_margin = info.frame_left;
+    gtk_right_margin = info.frame_right;
+    gtk_top_margin = info.frame_top;
+    gtk_bottom_margin = info.frame_bottom;
     
-    if (reply) {
-        int length = xcb_get_property_value_length(reply);
-        if (length != 0) {
-            auto gtkFrameExtents = static_cast<uint32_t *>(xcb_get_property_value(reply));
-            gtk_left_margin = (int) gtkFrameExtents[0];
-            gtk_right_margin = (int) gtkFrameExtents[1];
-            gtk_top_margin = (int) gtkFrameExtents[2];
-            gtk_bottom_margin = (int) gtkFrameExtents[3];
+    if (exists) {
+        mapped = info.mapped;
+        if (info.width >= 0) {
+            width = info.width;
+            height = info.height;
+            // NULL when the backend cannot capture windows; every thumbnail path treats that as "no thumbnail"
+            window_surface = platform_window_capture_create(app, window, width, height);
+            if (window_surface) {
+                raw_thumbnail_surface = accelerated_surface(app, client_by_name(app, "taskbar"), width, height);
+                raw_thumbnail_cr = cairo_create(raw_thumbnail_surface);
+                scaled_thumbnail_surface = accelerated_surface(app, client_by_name(app, "taskbar"), option_width,
+                                                               option_height);
+                scaled_thumbnail_cr = cairo_create(scaled_thumbnail_surface);
+                take_screenshot();
+            }
         }
-        free(reply);
-    }
-    
-    const xcb_get_window_attributes_cookie_t &attributesCookie = xcb_get_window_attributes(
-            app->connection, window);
-    xcb_get_window_attributes_reply_t *attributes = xcb_get_window_attributes_reply(app->connection,
-                                                                                    attributesCookie,
-                                                                                    nullptr);
-    if (attributes) {
-        mapped = attributes->map_state == XCB_MAP_STATE_VIEWABLE;
-        // TODO: screen should be found using the window somehow I think
-        xcb_screen_t *screen = xcb_setup_roots_iterator(xcb_get_setup(app->connection)).data;
-        xcb_visualtype_t *visual = xcb_aux_find_visual_by_id(screen, attributes->visual);
-        
-        xcb_get_geometry_cookie_t geomCookie = xcb_get_geometry(app->connection,
-                                                                window);  // window is a xcb_drawable_t
-        xcb_get_geometry_reply_t *geom = xcb_get_geometry_reply(app->connection, geomCookie, NULL);
-        
-        if (geom) {
-            window_surface = cairo_xcb_surface_create(app->connection,
-                                                      window,
-                                                      visual,
-                                                      (width = geom->width),
-                                                      (height = geom->height));
-            
-            raw_thumbnail_surface = accelerated_surface(app, client_by_name(app, "taskbar"),
-                                                        width, height);
-            raw_thumbnail_cr = cairo_create(raw_thumbnail_surface);
-            scaled_thumbnail_surface = accelerated_surface(app, client_by_name(app, "taskbar"),
-                                                           option_width,
-                                                           option_height);
-            scaled_thumbnail_cr = cairo_create(scaled_thumbnail_surface);
-            take_screenshot();
-            free(geom);
-        }
-        free(attributes);
     }
 }
 
@@ -6352,79 +5972,18 @@ void taskbar_launch_index(int index) {
     }
 }
 
-xcb_window_t get_active_window() {
+PlatformWindowId get_active_window() {
     return active_window;
 }
 
-std::string find_icon_string_from_window_properties(xcb_window_t window) {
-    std::string wm_name;
-    std::string net_wm_name;
-    std::string icon_name;
-    std::string wm_class;
-    std::string gtk_application_id;
-    std::string kde_application_id;
-    xcb_icccm_get_text_property_reply_t reply;
-    xcb_ewmh_get_utf8_strings_reply_t data;
-    
-    const xcb_get_property_cookie_t &name_cookie = xcb_icccm_get_wm_icon_name(app->connection, window);
-    const xcb_get_property_cookie_t &net_name_cookie = xcb_ewmh_get_wm_name(&app->ewmh, window);
-    const xcb_get_property_cookie_t &icon_cookie = xcb_icccm_get_wm_icon_name(app->connection, window);
-    const xcb_get_property_cookie_t &wm_class_cookie = xcb_icccm_get_wm_class(app->connection, window);
-    xcb_get_property_cookie_t gtk_coookie = xcb_icccm_get_text_property_unchecked(app->connection, window,
-                                                                                  get_cached_atom(app,
-                                                                                                  "_GTK_APPLICATION_ID"));
-    xcb_get_property_cookie_t kde_cookie = xcb_icccm_get_text_property_unchecked(app->connection, window,
-                                                                                 get_cached_atom(app,
-                                                                                                 "_KDE_NET_WM_DESKTOP_FILE"));
-    
-    // _GTK_APPLICATION_ID
-    if (xcb_icccm_get_text_property_reply(app->connection, gtk_coookie, &reply, nullptr)) {
-        gtk_application_id = std::string(reply.name, reply.name_len);
-        xcb_icccm_get_text_property_reply_wipe(&reply);
-    }
-    
-    // _KDE_NET_WM_DESKTOP_FILE
-    if (xcb_icccm_get_text_property_reply(app->connection, kde_cookie, &reply, nullptr)) {
-        kde_application_id = std::string(reply.name, reply.name_len);
-        xcb_icccm_get_text_property_reply_wipe(&reply);
-    }
-    
-    uint8_t success = xcb_icccm_get_wm_name_reply(app->connection, net_name_cookie, &reply, nullptr);
-    if (success) {
-        net_wm_name = std::string(reply.name, reply.name_len);
-        xcb_icccm_get_text_property_reply_wipe(&reply);
-    }
-    
-    // try to use properties to find matching desktop file, and if the icon specified, has options, or is a '/' return that
-    success = xcb_ewmh_get_wm_name_reply(&app->ewmh, name_cookie, &data, nullptr);
-    if (success) {
-        wm_name = strndup(data.strings, data.strings_len);
-        xcb_ewmh_get_utf8_strings_reply_wipe(&data);
-    }
-    
-    success = xcb_icccm_get_text_property_reply(app->connection, wm_class_cookie, &reply, nullptr);
-    if (success) {
-        wm_class = strndup(reply.name, reply.name_len);
-        xcb_icccm_get_text_property_reply_wipe(&reply);
-    }
-    
-    
-    // then check each property individually to see if it has options
-    
-    // then see if we have a set icon string in text file, and if it has options, return that
-    
-    // then check if we have a raw icon saved with the wm_class name, and return that path if so
+std::string find_icon_string_from_window_properties(const std::string &title) {
+    // try to use the window title to find a matching launcher, and if it has an icon, return that
     for (auto &l: launchers) {
-        if (!net_wm_name.empty() && !l->name.empty() && l->name == net_wm_name) {
+        if (!title.empty() && !l->name.empty() && l->name == title) {
             printf("%s\n\n", l->icon.c_str());
             return l->icon;
         }
     }
-
-//    printf("WM_NAME: %s, NET_WM_NAME: %s, ICON_NAME: %s, WM_CLASS: %s, GTK_APPLICATION_ID: %s, KDE_APPLICATION_ID: %s\n",
-//           wm_name.c_str(), net_wm_name.c_str(), icon_name.c_str(), wm_class.c_str(), gtk_application_id.c_str(),
-//           kde_application_id.c_str());
-    
     return "";
 }
 
@@ -6443,7 +6002,7 @@ void label_change(AppClient *taskbar) {
     
     request_refresh(app, taskbar);
     
-    std::vector<xcb_window_t> windows;
+    std::vector<PlatformWindowId> windows;
     auto *icons = container_by_name("icons", taskbar->root);
     if (!icons) return;
     
@@ -6471,32 +6030,13 @@ gl_surface::gl_surface() {
 }
 
 void on_desktop_change() {
-    xcb_get_property_cookie_t cookie =
-            xcb_get_property(app->connection,
-                             0,
-                             app->screen->root,
-                             get_cached_atom(app, "_NET_CLIENT_LIST_STACKING"),
-                             XCB_ATOM_WINDOW,
-                             0,
-                             -1);
-    
-    xcb_get_property_reply_t *reply = xcb_get_property_reply(app->connection, cookie, NULL);
-    defer(free(reply));
-    
     if (auto client = client_by_name(app, "taskbar")) {
         set_window_desktop(client->app->connection, client->window, desktops_current(app));
     }
     
-    long windows_count = xcb_get_property_value_length(reply) / sizeof(xcb_window_t);
-    auto *windows = (xcb_window_t *) xcb_get_property_value(reply);
-    for (int i = 0; i < windows_count; i++) {
-        if (windows[i] != 0) {
-            remove_window(app, windows[i]);
-        }
-    }
-    for (int i = 0; i < windows_count; i++) {
-        if (windows[i] != 0) {
-            add_window(app, windows[i]);
-        }
-    }
+    auto windows = platform_window_stack(app);
+    for (auto window: windows)
+        remove_window(app, window);
+    for (auto window: windows)
+        add_window(app, window);
 }

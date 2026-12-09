@@ -7,7 +7,6 @@
 
 void root_start(App *app);
 
-void update_stacking_order();
 
 void update_active_window();
 

@@ -42,7 +42,7 @@ stay. Windows become Wayland surfaces:
 |---|---|---|
 | 0 | Baseline: build upstream X11 Winbar unmodified on this machine | see below |
 | 1 | Milestone-1 front end: layer-shell dock, KWin task list, clock, brand colors (`wayland/smechbar-wl.c`) | **works** (screenshot-verified in a headless nested KWin; clicks untested) |
-| 2 | Platform seam: `lib/platform.h` (window, surface, input events, clipboard, cursor, outputs); remove `xcb_*` from `App`/`AppClient`/`Handler` | in progress: flush/sync/focus, window activate/close, window events (title, class, frame extents, state, geometry, map) done; window add/remove + active tracking, own-window events, input, clipboard, outputs, thumbnails remain |
+| 2 | Platform seam: `lib/platform.h` (window, surface, input events, clipboard, cursor, outputs); remove `xcb_*` from `App`/`AppClient`/`Handler` | in progress: flush/sync/focus, window activate/close, window events, window add/remove + active tracking (neutral PlatformWindowId), window info query, thumbnail capture, drag-and-drop done; own-window events, input, clipboard, outputs, minimize/restore state remain |
 | 3 | Wayland engine: `lib/application_wl.cpp` (connection, event loop integration with Winbar's timers/pollers, surfaces, shm painting, input translation) | not started |
 | 4 | Port subsystems off X11: taskbar (window list), windows_selector, systray (SNI), root/dock, dpi, xbacklight, notifications, settings/search/app/date/wifi/bluetooth/volume/plugins/chatgpt popups | not started |
 | 5 | Remove or port the GLX path | not started |

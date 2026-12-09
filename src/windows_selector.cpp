@@ -817,9 +817,7 @@ void start_windows_selector(Container *container, selector_type selector_state) 
         auto client = taskbar->create_popup(popup_settings, settings);
     
     
-        uint32_t version = 5;
-        xcb_change_property(app->connection, XCB_PROP_MODE_REPLACE, client->window, get_cached_atom(app, "XdndAware"),
-                            XCB_ATOM_ATOM, 32, 1, &version);
+        platform_drag_accept(app, client);
     
         client->root->user_data = pii;
         if (pii->data->surface__) {

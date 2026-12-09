@@ -5,6 +5,10 @@
 //   * each function documents what it means on both backends.
 #pragma once
 
+#include <cairo.h>
+#include <string>
+#include <vector>
+
 struct App;
 struct AppClient;
 
@@ -43,6 +47,81 @@ struct PlatformWindowEvents {
     void (*state_changed)(PlatformWindowId window, bool wants_attention, bool fullscreen);
     void (*geometry_changed)(PlatformWindowId window, int width, int height);
     void (*mapped_changed)(PlatformWindowId window, bool mapped);
+    // The set/stacking order of task-list windows changed (bottom to top).  Windows seen for the first time must be
+    // added, windows no longer listed removed.  X11: _NET_CLIENT_LIST_STACKING.  Wayland: org_kde_plasma_window
+    // creation/destruction from window_with_uuid, stacking from the stacking_order_uuid_changed event.
+    void (*window_list_changed)(const PlatformWindowId *windows, int count);
+    // The focused window changed (0 = none).  X11: _NET_ACTIVE_WINDOW.  Wayland: the plasma window with the
+    // "active" state bit.
+    void (*active_changed)(PlatformWindowId window);
+    // The current virtual desktop changed.  X11: _NET_CURRENT_DESKTOP.  Wayland: plasma-virtual-desktop.
+    void (*desktop_changed)();
 };
 
 void platform_window_events_register(App *app, const PlatformWindowEvents *events);
+
+// Re-read the window list / active window now and deliver it through the registered events.
+void platform_refresh_window_list(App *app);
+void platform_refresh_active_window(App *app);
+
+// The current list of task-list windows, bottom to top (the same data window_list_changed delivers).
+std::vector<PlatformWindowId> platform_window_stack(App *app);
+
+// Everything the task list needs to know about one window, in platform-neutral terms.
+struct PlatformRawIcon {
+    int width = 0;
+    int height = 0;
+    std::vector<unsigned int> argb;   // width*height premultiplied-or-not ARGB32 pixels, as the window supplied them
+};
+
+struct PlatformWindowInfo {
+    bool show_in_taskbar = true;      // false: desktop/menu/tooltip/dock/notification type, or skip-taskbar/pager
+    bool wants_attention = false;
+    bool fullscreen = false;
+    bool mapped = true;               // window is shown on screen
+    int width = -1;                   // content size, -1 if unknown
+    int height = -1;
+    int frame_left = 0, frame_right = 0, frame_top = 0, frame_bottom = 0;   // client-side shadow margins
+    int desktop = -1;                 // virtual desktop it lives on, -1 if not on a specific one / unknown
+    long pid = -1;                    // owning process, -1 if unknown
+    std::string app_class;            // lowercased application class.  X11: WM_CLASS.  Wayland: app_id.
+    std::string title;                // window title.                   X11: _NET_WM_NAME.  Wayland: title.
+    std::string icon_name_hint;       // icon name the app asked for.    X11: WM_ICON_NAME/_NET_WM_ICON_NAME.
+    std::string app_id_hint;          // desktop-file/application id.    X11: _GTK_APPLICATION_ID.  Wayland: app_id.
+    PlatformRawIcon raw_icon;         // pixel icon supplied by the window itself (empty if none)
+};
+
+// Fill info for one window.  Returns false if the window no longer exists.
+bool platform_window_info(App *app, PlatformWindowId window, PlatformWindowInfo *info);
+
+// Start receiving title/class/state/geometry events for a window that is not ours.
+void platform_window_watch(App *app, PlatformWindowId window);
+
+// ---- thumbnails ----
+// A cairo surface that always shows the live contents of a window, or NULL if the backend cannot capture it.
+// X11: an xcb surface drawn from the window itself.  Wayland: NULL until a screencast binding exists (KWin's
+// zkde_screencast + PipeWire); every thumbnail path already treats NULL as "no thumbnail".
+cairo_surface_t *platform_window_capture_create(App *app, PlatformWindowId window, int width, int height);
+
+// Tell the capture surface the window changed size.
+void platform_window_capture_resize(cairo_surface_t *capture, int width, int height);
+
+// ---- drag and drop of files/text onto our surfaces ----
+// X11: XDND (XdndEnter/Position/Leave/Drop + selection transfer).  Wayland: wl_data_device enter/motion/leave/drop
+// with a text/uri-list or text/plain offer read through a pipe.  The backend answers the protocol itself (it accepts
+// every drag as a copy); the application only decides what a drop means.
+struct PlatformDragEvents {
+    // A drag carrying text or files entered one of our surfaces.
+    void (*drag_entered)();
+    // The drag moved over one of our surfaces; x,y are in that surface's own coordinates.
+    void (*drag_moved)(AppClient *target, int x, int y);
+    // The drag left a surface (target != NULL), or ended with a drop (target == NULL).
+    void (*drag_left)(AppClient *target);
+    // The dropped data arrived: the raw text/uri-list or text/plain payload (may be empty if the transfer failed).
+    void (*dropped)(const std::string &text);
+};
+
+void platform_drag_register(App *app, const PlatformDragEvents *events);
+
+// Declare that this surface of ours accepts drops.  X11: sets XdndAware.  Wayland: nothing (always accepted).
+void platform_drag_accept(App *app, AppClient *client);

@@ -1,5 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Smech
+//
 // Test helper (not shipped): a persistent wlr virtual pointer driven through a FIFO.
-// Commands, one per line:  abs X Y   |   click   |   down   |   up   |   quit
+// Commands, one per line:  abs X Y   |   click   |   mclick   |   rclick   |   down   |   up   |   quit
 // Absolute positions use the output extent given on the command line (W H).
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -40,9 +43,14 @@ int main(int argc, char **argv) {
     while (fgets(line, sizeof line, f)) {
         unsigned x, y;
         if (sscanf(line, "abs %u %u", &x, &y) == 2) { zwlr_virtual_pointer_v1_motion_absolute(vp, now(), x, y, W, H); zwlr_virtual_pointer_v1_frame(vp); }
+        else if (!strncmp(line, "down", 4)) { zwlr_virtual_pointer_v1_button(vp, now(), BTN_LEFT, 1); zwlr_virtual_pointer_v1_frame(vp); wl_display_flush(d); }
+        else if (!strncmp(line, "up", 2)) { zwlr_virtual_pointer_v1_button(vp, now(), BTN_LEFT, 0); zwlr_virtual_pointer_v1_frame(vp); wl_display_flush(d); }
         else if (!strncmp(line, "click", 5)) {
             zwlr_virtual_pointer_v1_button(vp, now(), BTN_LEFT, 1); zwlr_virtual_pointer_v1_frame(vp); wl_display_flush(d); usleep(80000);
             zwlr_virtual_pointer_v1_button(vp, now(), BTN_LEFT, 0); zwlr_virtual_pointer_v1_frame(vp);
+        } else if (!strncmp(line, "rclick", 6)) {
+            zwlr_virtual_pointer_v1_button(vp, now(), BTN_RIGHT, 1); zwlr_virtual_pointer_v1_frame(vp); wl_display_flush(d); usleep(80000);
+            zwlr_virtual_pointer_v1_button(vp, now(), BTN_RIGHT, 0); zwlr_virtual_pointer_v1_frame(vp);
         } else if (!strncmp(line, "mclick", 6)) {
             zwlr_virtual_pointer_v1_button(vp, now(), BTN_MIDDLE, 1); zwlr_virtual_pointer_v1_frame(vp); wl_display_flush(d); usleep(80000);
             zwlr_virtual_pointer_v1_button(vp, now(), BTN_MIDDLE, 0); zwlr_virtual_pointer_v1_frame(vp);

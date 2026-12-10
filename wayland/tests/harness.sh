@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Smech
+#
+# UI test rig for SmechBar: a headless sway (the fake display) hosting a nested SmechDesktop KWin session.
+# Needs: sway, grim, ImageMagick, dbus-launch, smechdesktop-session with kwin_wayland, and the helpers built with
+#   WLR_VPTR_XML=/path/to/wlr-virtual-pointer-unstable-v1.xml make tests
+# KWin only hands the window-management protocol to /usr/bin/smechbar (see data/smechbar.desktop), so the bar under
+# test must be installed there.  Screenshots and logs go to $OUT.
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+OUT=${OUT:-/tmp/smechbar-ui}
+mkdir -p "$OUT"
+BAR=/usr/bin/smechbar
+RIGRUN="$HERE/rig-run.sh"
+FAILS=0
+
+rig_up() {
+    pkill -f /usr/bin/kwin_wayland; pkill -x sway; sleep 1
+    local rt=$OUT/runtime
+    rm -rf "$rt"; mkdir -p "$rt"; chmod 700 "$rt"
+    export XDG_RUNTIME_DIR=$rt WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 KWIN_COMPOSE=Q
+    unset WAYLAND_DISPLAY DISPLAY
+    echo "output HEADLESS-1 resolution 1600x900" > "$OUT/sway.conf"
+    setsid sway -c "$OUT/sway.conf" > "$OUT/sway.log" 2>&1 &
+    sleep 4
+    local host
+    host=$(ls "$rt" | grep -E '^wayland-[0-9]+$' | head -1)
+    export WAYLAND_DISPLAY=$host SMECHDESKTOP_KWIN_ARGS="--width 1280 --height 720"
+    eval "$(dbus-launch --sh-syntax)"
+    cat > "$OUT/env" <<ENV
+export XDG_RUNTIME_DIR=$rt
+export HOSTDISPLAY=$host
+export DBUS_SESSION_BUS_ADDRESS='$DBUS_SESSION_BUS_ADDRESS'
+ENV
+    setsid timeout "${1:-900}" smechdesktop-session --nested > "$OUT/session.log" 2>&1 &
+    sleep 15
+}
+rig_shot() { . "$OUT/env"; WAYLAND_DISPLAY=$HOSTDISPLAY grim "$1"; }
+pointer_up() {
+    . "$OUT/env"
+    rm -f "$OUT/vp.fifo"; mkfifo "$OUT/vp.fifo"
+    WAYLAND_DISPLAY=$HOSTDISPLAY setsid "$HERE/vptr" "$OUT/vp.fifo" 1600 900 > "$OUT/vptr.log" 2>&1 &
+    exec 3<>"$OUT/vp.fifo"
+    sleep 2
+}
+say() { echo "$1" >&3; sleep "${2:-1.5}"; }       # one pointer command, then wait
+start_bar() {                                      # start_bar [VAR=value ...]: restart the bar with a test environment
+    pkill -x smechbar; sleep 1
+    env SMECHBAR_DEBUG=1 "$@" setsid "$RIGRUN" "$BAR" > "$OUT/bar.log" 2>&1 &
+    sleep 4
+}
+check() {                                           # check "what" command...: records a pass or a failure
+    local what=$1; shift
+    if "$@" >/dev/null 2>&1; then echo "  ok    $what"; else echo "  FAIL  $what"; FAILS=$((FAILS + 1)); fi
+}
+pixel() { convert "$1" -format "%[pixel:p{$2,$3}]" info:; }       # pixel FILE X Y
+finish() { echo; if [ "$FAILS" -eq 0 ]; then echo "all checks passed"; else echo "$FAILS check(s) failed"; exit 1; fi; }

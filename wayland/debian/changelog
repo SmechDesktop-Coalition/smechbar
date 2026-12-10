@@ -1,3 +1,21 @@
+smechbar (0.2.0) resolute; urgency=medium
+
+  * Task list: pinned apps (KDE Plasma 6.6's four defaults unless configured in
+    ~/.config/smechbar/smechbar.conf), icon-only buttons with a running
+    indicator, all windows of a pinned app under one icon with a window list,
+    a right-click menu (new window, pin, unpin, close) that saves the pins.
+  * System tray: StatusNotifierItem watcher and host, with the apps' dbusmenu
+    menus; works alongside Plasma's watcher when one is running.
+  * Tray: network (Wi-Fi, wired, mobile, VPN, none, read from the kernel),
+    volume (wpctl or pactl; crossed out when muted or without a sound device),
+    battery with a plugged-in bolt (hidden without a battery), Bluetooth
+    (hidden without an adapter), notifications panel for mako with
+    do-not-disturb, clock with a calendar popup, show-desktop sliver.
+  * The start button is lit only while pressed or while its launcher is open.
+  * Tests that drive the bar in a nested KWin (tests/ui-*.sh).
+
+ -- Smech <smech@smech.xyz>  Wed, 09 Dec 2026 11:00:00 +0200
+
 smechbar (0.1.0) resolute; urgency=medium
 
   * Initial release: Wayland front end (layer-shell dock, KWin window list

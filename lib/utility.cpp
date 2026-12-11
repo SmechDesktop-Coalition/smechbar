@@ -4,7 +4,9 @@
 #include "icons.h"
 #include "../src/settings_menu.h"
 #include <stdio.h>
+#ifndef WINBAR_WAYLAND
 #include <X11/Xlib.h>
+#endif
 
 #ifdef TRACY_ENABLE
 
@@ -21,7 +23,9 @@
 #include <sstream>
 #include <cassert>
 #include <sys/wait.h>
+#ifndef WINBAR_WAYLAND
 #include <xcb/xcb_aux.h>
+#endif
 #include <iostream>
 #include <sys/poll.h>
 #include <random>
@@ -323,6 +327,7 @@ void remove_cached_fonts(cairo_t *cr) {
     }
 }
 
+#ifndef WINBAR_WAYLAND   // X11 events and atoms
 #define get_window_from_casted_event__explicit_member(X, Y, W) \
 case X: {                                                  \
 auto *e = (Y##_event_t *) (event);                     \
@@ -421,6 +426,8 @@ void cleanup_cached_atoms() {
     cached_atoms.clear();
     cached_atoms.shrink_to_fit();
 }
+
+#endif
 
 void launch_command(std::string command) {
 #ifdef TRACY_ENABLE
@@ -763,6 +770,7 @@ void paint_surface_with_data(cairo_surface_t *surface, uint32_t *icon_data) {
     unsigned char *data = cairo_image_surface_get_data(surface);
 }
 
+#ifndef WINBAR_WAYLAND   // X11 selection owner
 bool there_is_a_compositor(App *app) {
     const char register_prop[] = "_NET_WM_CM_S";
     xcb_atom_t atom;
@@ -788,6 +796,8 @@ bool there_is_a_compositor(App *app) {
 
 static long last_check = 0;
 static bool previous_result = false;
+
+#endif
 
 bool screen_has_transparency(App *app) {
 #ifdef TRACY_ENABLE
@@ -895,6 +905,7 @@ bool is_light_theme(const ArgbColor &color) {
     return p >= 50;
 }
 
+#ifndef WINBAR_WAYLAND   // X11 selections
 std::string
 show_utf8_prop(Display *dpy, Window w, Atom p) {
     Atom da, incr, type;
@@ -982,6 +993,10 @@ std::string clipboard(App *app) {
     return result;
 }
 
+#else
+std::string clipboard(App *app) { return app->clipboard_content; }
+#endif
+
 void pango_layout_get_pixel_size_safe(PangoLayout *layout, int *w, int *h) {
     PangoRectangle ink;
     PangoRectangle logical;
@@ -1062,6 +1077,7 @@ cairo_surface_t* clone_cairo_surface(cairo_surface_t* original) {
     return clone;
 }
 
+#ifndef WINBAR_WAYLAND   // EWMH strut: reserves screen space for the X11 bar
 void reserve(AppClient *client, int amount) {
     xcb_ewmh_wm_strut_partial_t wm_strut = {};
     wm_strut.bottom = amount;
@@ -1079,6 +1095,10 @@ void reserve(AppClient *client, int amount) {
                           amount);
     
 }
+
+#else
+void reserve(AppClient *client, int amount) {}
+#endif
 
 bool icon(AppClient *client, cairo_surface_t **surface, std::string path_or_name, int size) {
     std::vector<IconTarget> targets;

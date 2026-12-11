@@ -535,3 +535,82 @@ void platform_drag_accept(App *app, AppClient *client) {
     xcb_change_property(app->connection, XCB_PROP_MODE_REPLACE, client->window, get_cached_atom(app, "XdndAware"),
                         XCB_ATOM_ATOM, 32, 1, &version);
 }
+
+
+// ---- keyboard state, geometry and misc. window calls used by the menus ----
+
+uint32_t platform_modifier_state(App *app, AppClient *client) {
+    auto cookie = xcb_xkb_get_state(app->connection, client->keyboard->device_id);
+    auto reply = xcb_xkb_get_state_reply(app->connection, cookie, nullptr);
+    if (!reply)
+        return 0;
+    uint32_t mods = reply->mods;
+    free(reply);
+    return mods;
+}
+
+void platform_client_configure(App *app, AppClient *client, uint32_t flags, int x, int y, int w, int h) {
+    uint32_t mask = 0;
+    uint32_t list[4];
+    int n = 0;
+    if (flags & PLATFORM_CONFIGURE_X) { mask |= XCB_CONFIG_WINDOW_X; list[n++] = (uint32_t) x; }
+    if (flags & PLATFORM_CONFIGURE_Y) { mask |= XCB_CONFIG_WINDOW_Y; list[n++] = (uint32_t) y; }
+    if (flags & PLATFORM_CONFIGURE_W) { mask |= XCB_CONFIG_WINDOW_WIDTH; list[n++] = (uint32_t) w; }
+    if (flags & PLATFORM_CONFIGURE_H) { mask |= XCB_CONFIG_WINDOW_HEIGHT; list[n++] = (uint32_t) h; }
+    if (n == 0)
+        return;
+    xcb_configure_window(app->connection, client->window, mask, list);
+}
+
+bool platform_client_global_position(App *app, AppClient *client, int rel_x, int rel_y, int *global_x, int *global_y) {
+    auto cookie = xcb_translate_coordinates(app->connection, client->window,
+                                            xcb_setup_roots_iterator(xcb_get_setup(app->connection)).data->root, 0, 0);
+    auto reply = xcb_translate_coordinates_reply(app->connection, cookie, NULL);
+    if (!reply) {
+        fprintf(stderr, "Failed to translate coordinates.\n");
+        return false;
+    }
+    *global_x = reply->dst_x + rel_x;
+    *global_y = reply->dst_y + rel_y;
+    free(reply);
+    return true;
+}
+
+bool platform_client_global_bounds(App *app, AppClient *client, int *x, int *y, int *w, int *h) {
+    auto trans_cookie = xcb_translate_coordinates(app->connection, client->window, app->screen->root, 0, 0);
+    auto trans_reply = xcb_translate_coordinates_reply(app->connection, trans_cookie, nullptr);
+    auto geom_cookie = xcb_get_geometry(app->connection, client->window);
+    auto geom = xcb_get_geometry_reply(app->connection, geom_cookie, NULL);
+    bool ok = trans_reply && geom;
+    if (ok) {
+        *x = trans_reply->dst_x;
+        *y = trans_reply->dst_y;
+        *w = geom->width;
+        *h = geom->height;
+    }
+    free(trans_reply);
+    free(geom);
+    return ok;
+}
+
+int platform_root_height(App *app) {
+    return app->screen->height_in_pixels;
+}
+
+void platform_pointer_ungrab(App *app) {
+    xcb_ungrab_button(app->connection, XCB_BUTTON_INDEX_ANY, app->grab_window, XCB_MOD_MASK_ANY);
+}
+
+void platform_client_set_title(App *app, AppClient *client, const std::string &title, const std::string &icon_name) {
+    xcb_ewmh_set_wm_icon_name(&app->ewmh, client->window, icon_name.length(), icon_name.c_str());
+    xcb_ewmh_set_wm_name(&app->ewmh, client->window, title.length(), title.c_str());
+}
+
+void platform_client_set_transient_for(App *app, AppClient *child, AppClient *parent) {
+    xcb_icccm_set_wm_transient_for(app->connection, child->window, parent->window);
+}
+
+void platform_client_release_cursor(App *app, AppClient *client) {
+    if (client->cursor != (xcb_cursor_t) -1)
+        xcb_free_cursor(app->connection, client->cursor);
+}

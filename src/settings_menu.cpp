@@ -2412,6 +2412,7 @@ fill_root(AppClient *client, Container *root) {
                 if (!taskbar)
                     return;
                 app_timeout_create(app, taskbar, 200, [](App *, AppClient *taskbar, Timeout *, void *) {
+#ifndef WINBAR_WAYLAND   // resizes Winbar's own X11 bar; the Wayland build has no such window
                     uint32_t value_mask = XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH |
                                           XCB_CONFIG_WINDOW_HEIGHT;
                     
@@ -2445,6 +2446,7 @@ fill_root(AppClient *client, Container *root) {
                             (uint32_t) primary_screen_info->width_in_pixels,
                             (uint32_t) target};
                     xcb_configure_window(app->connection, taskbar->window, value_mask, value_list_resize);
+#endif
                     
                     reserve(taskbar, target);
                     
@@ -2604,9 +2606,8 @@ void open_settings_menu(SettingsPage page) {
     settings.h = 700 * config->dpi;
     auto client = client_new(app, settings, "settings_menu");
     client->when_closed = when_closed_settings_menu;
-    xcb_ewmh_set_wm_icon_name(&app->ewmh, client->window, strlen("settings"), "settings");
     std::string title = "Taskbar Settings";
-    xcb_ewmh_set_wm_name(&app->ewmh, client->window, title.length(), title.c_str());
+    platform_client_set_title(app, client, title, "settings");
     fill_root(client, client->root);
     
     client_show(app, client);

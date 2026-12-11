@@ -21,7 +21,9 @@
 #include <pango/pangocairo.h>
 #include <vector>
 #include <optional>
+#ifndef WINBAR_WAYLAND
 #include <xcb/xcb_aux.h>
+#endif
 #include <hsluv.h>
 #include <sys/stat.h>
 #include "functional"
@@ -32,8 +34,10 @@
 #include <fstream>
 #include "utility.h"
 #include "drawer.h"
+#ifndef WINBAR_WAYLAND
 #include <xcb/xcb_cursor.h>
 #include <X11/cursorfont.h>
+#endif
 
 #define STB_IMAGE_IMPLEMENTATION
 
@@ -112,8 +116,7 @@ static void
 when_live_tile_clicked(AppClient *client, cairo_t *cr, Container *container);
 
 void
-get_global_coordinates(xcb_connection_t *connection, xcb_window_t window, int relative_x, int relative_y, int *global_x,
-                       int *global_y);
+get_global_coordinates(App *app, AppClient *client, int relative_x, int relative_y, int *global_x, int *global_y);
 void
 fill_live_tiles(ScrollContainer *live_scroll);
 
@@ -713,7 +716,7 @@ when_key_event(AppClient *client,
         app_menu_client->animations_running = 0;
         client_close(app, app_menu_client);
         app->grab_window = -1;
-        xcb_ungrab_button(app->connection, XCB_BUTTON_INDEX_ANY, app->grab_window, XCB_MOD_MASK_ANY);
+        platform_pointer_ungrab(app);
         platform_flush(app);
         platform_sync(app);
         
@@ -800,9 +803,6 @@ recurse_delete(Container *c, std::string full_path) {
 
 static void
 possibly_resize_after_pin_unpin() {
-    uint32_t value_mask =
-            XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_WIDTH | XCB_CONFIG_WINDOW_HEIGHT;
-    
     int w = app_menu_width();
     int h = winbar_settings->start_menu_height * config->dpi;
     int x = app->bounds.x;
@@ -830,7 +830,8 @@ possibly_resize_after_pin_unpin() {
             (uint32_t) (h),
     };
     AppClient *app_menu = client_by_name(app, "app_menu");
-    xcb_configure_window(app->connection, app_menu->window, value_mask, value_list_resize);
+    platform_client_configure(app, app_menu, PLATFORM_CONFIGURE_X | PLATFORM_CONFIGURE_Y | PLATFORM_CONFIGURE_W | PLATFORM_CONFIGURE_H,
+                              value_list_resize[0], value_list_resize[1], value_list_resize[2], value_list_resize[3]);
 }
 
 static void
@@ -943,14 +944,13 @@ clicked_add_to_live_tiles(AppClient *client, cairo_t *cr, Container *container) 
                     if (auto drag = client_by_name(app, "drag_window")) {
                         int global_x = 0;
                         int global_y = 0;
-                        get_global_coordinates(app->connection, client->window, client->mouse_current_x,
+                        get_global_coordinates(app, client, client->mouse_current_x,
                                                client->mouse_current_y, &global_x, &global_y);
                         uint32_t value_list_resize[] = {
                                 (uint32_t) (global_x + (c->real_bounds.x - client->mouse_initial_x)),
                                 (uint32_t) (global_y + (c->real_bounds.y - client->mouse_initial_y)),
                         };
-                        xcb_configure_window(app->connection, drag->window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y,
-                                             value_list_resize);
+                        platform_client_configure(app, drag, PLATFORM_CONFIGURE_X | PLATFORM_CONFIGURE_Y, value_list_resize[0], value_list_resize[1], 0, 0);
                     }
                     auto scroll = (ScrollContainer *) c;
                     auto data = (LiveTileData *) c->user_data;
@@ -1555,16 +1555,9 @@ void paint_live_tile_bg(AppClient *client, cairo_t *cr, Container *container) {
     // Move away from dragged live tile
     if (auto drag = client_by_name(app, "drag_window")) {
         // Now translate the window coordinates to root coordinates
-        xcb_translate_coordinates_cookie_t trans_cookie =
-                xcb_translate_coordinates(app->connection, drag->window, app->screen->root, 0, 0);
-        xcb_translate_coordinates_reply_t *trans_reply =
-                xcb_translate_coordinates_reply(app->connection, trans_cookie, nullptr);
-        defer(free(trans_reply));
-        xcb_get_geometry_cookie_t geomCookie = xcb_get_geometry(app->connection,
-                                                                drag->window);  // window is a xcb_drawable_t
-        xcb_get_geometry_reply_t *geom = xcb_get_geometry_reply(app->connection, geomCookie, NULL);
-        defer(free(geom));
-        Bounds drag_bounds = Bounds(trans_reply->dst_x, trans_reply->dst_y, geom->width, geom->height);
+        int drag_x = 0, drag_y = 0, drag_w = 0, drag_h = 0;
+        platform_client_global_bounds(app, drag, &drag_x, &drag_y, &drag_w, &drag_h);
+        Bounds drag_bounds = Bounds(drag_x, drag_y, drag_w, drag_h);
         
         for (auto item: s->content->children) {
             auto info = (LiveTileItemType *) item->user_data;
@@ -1612,8 +1605,8 @@ void paint_live_tile_bg(AppClient *client, cairo_t *cr, Container *container) {
                         }
                         
                         if (!already) {
-                            item->real_bounds.y += geom->height + pad * 2;
-                            live->launcher->move_after_drag_y = std::round(((float) geom->height) / (50.0f * config->dpi));
+                            item->real_bounds.y += drag_h + pad * 2;
+                            live->launcher->move_after_drag_y = std::round(((float) drag_h) / (50.0f * config->dpi));
                             already_moved.push_back(item);
                         }
                     }
@@ -1731,23 +1724,8 @@ void when_live_tile_clicked(AppClient *client, cairo_t *cr, Container *container
 }
 
 void
-get_global_coordinates(xcb_connection_t *connection, xcb_window_t window, int relative_x, int relative_y, int *global_x,
-                       int *global_y) {
-    xcb_translate_coordinates_cookie_t translate_cookie;
-    xcb_translate_coordinates_reply_t *translate_reply;
-    
-    // Translate the window's (0, 0) to the root window's coordinates
-    translate_cookie = xcb_translate_coordinates(connection, window,
-                                                 xcb_setup_roots_iterator(xcb_get_setup(connection)).data->root, 0, 0);
-    translate_reply = xcb_translate_coordinates_reply(connection, translate_cookie, NULL);
-    
-    if (translate_reply) {
-        *global_x = translate_reply->dst_x + relative_x;
-        *global_y = translate_reply->dst_y + relative_y;
-        free(translate_reply);
-    } else {
-        fprintf(stderr, "Failed to translate coordinates.\n");
-    }
+get_global_coordinates(App *app, AppClient *client, int relative_x, int relative_y, int *global_x, int *global_y) {
+    platform_client_global_position(app, client, relative_x, relative_y, global_x, global_y);
 }
 
 static void
@@ -1921,14 +1899,13 @@ fill_live_tiles(ScrollContainer *live_scroll) {
             if (auto drag = client_by_name(app, "drag_window")) {
                 int global_x = 0;
                 int global_y = 0;
-                get_global_coordinates(app->connection, client->window, client->mouse_current_x,
+                get_global_coordinates(app, client, client->mouse_current_x,
                                        client->mouse_current_y, &global_x, &global_y);
                 uint32_t value_list_resize[] = {
                         (uint32_t) (global_x + (c->real_bounds.x - client->mouse_initial_x)),
                         (uint32_t) (global_y + (c->real_bounds.y - client->mouse_initial_y)),
                 };
-                xcb_configure_window(app->connection, drag->window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y,
-                                     value_list_resize);
+                platform_client_configure(app, drag, PLATFORM_CONFIGURE_X | PLATFORM_CONFIGURE_Y, value_list_resize[0], value_list_resize[1], 0, 0);
                 int result_x, result_y;
                 int left_edge_x = client->mouse_current_x - (client->mouse_initial_x - c->real_bounds.x);
                 int top_edge_y = client->mouse_current_y - (client->mouse_initial_y - c->real_bounds.y);
@@ -2000,22 +1977,21 @@ root_dragged(AppClient *client, cairo_t *, Container *c) {
     
     int global_x = 0;
     int global_y = 0;
-    get_global_coordinates(app->connection, client->window, client->mouse_current_x,
+    get_global_coordinates(app, client, client->mouse_current_x,
                            client->mouse_current_y, &global_x, &global_y);
     if (client->cursor_type == XC_sb_v_double_arrow) { // vertical
         if (global_y <= 100) {
             global_y = 100;
         }
-        if (global_y >= client->app->screen->height_in_pixels * .55) {
-            global_y = client->app->screen->height_in_pixels * .55;
+        if (global_y >= platform_root_height(client->app) * .55) {
+            global_y = platform_root_height(client->app) * .55;
         }
         uint32_t value_list_resize[] = {
                 (uint32_t) (global_y),
-                (uint32_t) (client->app->screen->height_in_pixels - (global_y + config->taskbar_height)),
+                (uint32_t) (platform_root_height(client->app) - (global_y + config->taskbar_height)),
         };
         winbar_settings->start_menu_height = value_list_resize[1] * (1 / config->dpi);
-        xcb_configure_window(app->connection, client->window, XCB_CONFIG_WINDOW_Y | XCB_CONFIG_WINDOW_HEIGHT,
-                             value_list_resize);
+        platform_client_configure(app, client, PLATFORM_CONFIGURE_Y | PLATFORM_CONFIGURE_H, 0, value_list_resize[0], 0, value_list_resize[1]);
     } else {
         int w = 0;
         bool any_pinned = false;
@@ -2039,7 +2015,7 @@ root_dragged(AppClient *client, cairo_t *, Container *c) {
         uint32_t value_list_resize[] = {
                 (uint32_t) (w),
         };
-        xcb_configure_window(app->connection, client->window, XCB_CONFIG_WINDOW_WIDTH, value_list_resize);
+        platform_client_configure(app, client, PLATFORM_CONFIGURE_W, 0, 0, value_list_resize[0], 0);
         winbar_settings->extra_live_tile_pages = std::round((double) (w - min_w) / (342 * config->dpi));
     }
 }
@@ -2304,14 +2280,13 @@ fill_root(AppClient *client) {
                 auto *data = (ItemDataWithClickOffset *) drag->root->user_data;
                 int global_x = 0;
                 int global_y = 0;
-                get_global_coordinates(app->connection, client->window, client->mouse_current_x,
+                get_global_coordinates(app, client, client->mouse_current_x,
                                         client->mouse_current_y, &global_x, &global_y);
                 uint32_t value_list_resize[] = {
                         (uint32_t) (global_x - data->x_off),
                         (uint32_t) (global_y - data->y_off),
                 };
-                xcb_configure_window(app->connection, drag->window, XCB_CONFIG_WINDOW_X | XCB_CONFIG_WINDOW_Y,
-                                     value_list_resize);
+                platform_client_configure(app, drag, PLATFORM_CONFIGURE_X | PLATFORM_CONFIGURE_Y, value_list_resize[0], value_list_resize[1], 0, 0);
             }
         };
         child->when_drag_start = [](AppClient *client, cairo_t *cr, Container *c) {

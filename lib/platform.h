@@ -5,6 +5,7 @@
 //   * each function documents what it means on both backends.
 #pragma once
 
+#include <stdint.h>
 #include <cairo.h>
 #include <string>
 #include <vector>
@@ -125,3 +126,40 @@ void platform_drag_register(App *app, const PlatformDragEvents *events);
 
 // Declare that this surface of ours accepts drops.  X11: sets XdndAware.  Wayland: nothing (always accepted).
 void platform_drag_accept(App *app, AppClient *client);
+
+// ---- keyboard state, geometry and misc. window calls used by the menus ----
+
+// The keyboard modifier state as an X11-style bit mask (bit 0 shift, bit 1 lock, bit 2 control, bit 3 alt ...).
+// X11: xcb_xkb_get_state.  Wayland: the modifiers last reported by wl_keyboard.modifiers.
+uint32_t platform_modifier_state(App *app, AppClient *client);
+
+// Move and/or resize one of our own surfaces.  Only the parts named in flags are applied.
+// X11: xcb_configure_window.  Wayland: layer-shell margins and size, or xdg_toplevel size.
+enum {
+    PLATFORM_CONFIGURE_X = 1,
+    PLATFORM_CONFIGURE_Y = 2,
+    PLATFORM_CONFIGURE_W = 4,
+    PLATFORM_CONFIGURE_H = 8,
+};
+void platform_client_configure(App *app, AppClient *client, uint32_t flags, int x, int y, int w, int h);
+
+// A point inside a client (rel_x, rel_y) expressed in screen coordinates.
+bool platform_client_global_position(App *app, AppClient *client, int rel_x, int rel_y, int *global_x, int *global_y);
+
+// A client's position (screen coordinates) and size.
+bool platform_client_global_bounds(App *app, AppClient *client, int *x, int *y, int *w, int *h);
+
+// Height of the whole screen area (X11: the root window).
+int platform_root_height(App *app);
+
+// Release any pointer grab the app holds.  X11: xcb_ungrab_button on app->grab_window.  Wayland: nothing to do.
+void platform_pointer_ungrab(App *app);
+
+// Window title and icon name.  X11: _NET_WM_NAME and _NET_WM_ICON_NAME.  Wayland: xdg_toplevel.set_title.
+void platform_client_set_title(App *app, AppClient *client, const std::string &title, const std::string &icon_name);
+
+// Make a popup a transient child of its parent.  X11: WM_TRANSIENT_FOR.  Wayland: the popup's parent surface.
+void platform_client_set_transient_for(App *app, AppClient *child, AppClient *parent);
+
+// Free the cursor the client created.  X11: xcb_free_cursor.  Wayland: nothing.
+void platform_client_release_cursor(App *app, AppClient *client);

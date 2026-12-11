@@ -26,6 +26,14 @@ struct xcb_cursor_context_t;
 struct xcb_generic_event_t;
 struct xcb_ewmh_connection_t { char opaque_unused; };
 
+// X protocol constants that Winbar's keyboard code compares against (plain numbers, no X11 header needed)
+#ifndef XCB_MOD_MASK_SHIFT
+#define XCB_MOD_MASK_SHIFT 1
+#endif
+#ifndef XCB_MOD_MASK_CONTROL
+#define XCB_MOD_MASK_CONTROL 4
+#endif
+
 struct _XDisplay;
 typedef struct _XDisplay Display;
 struct XVisualInfo;

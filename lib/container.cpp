@@ -1059,7 +1059,7 @@ AppClient *AppClient::create_popup(PopupSettings popup_settings, Settings client
     
         this->child_popup = popup_client;
         // TODO: is this the correct order (Why is teh comment on the function so useless!)
-        xcb_icccm_set_wm_transient_for(app->connection, popup_client->window, this->window);
+        platform_client_set_transient_for(app, popup_client, this);
         popup_client->wants_popup_events = true;
         popup_client->popup_info.is_popup = true;
     }
@@ -1089,7 +1089,7 @@ AppClient::~AppClient() {
     this->app->previously_closed_client_time = get_current_time_in_ms();
     delete ctx;
     if (cursor != -1)
-        xcb_free_cursor(app->connection, cursor);
+        platform_client_release_cursor(app, this);
 }
 
 ScrollPaneSettings::ScrollPaneSettings(float scale) {
@@ -1173,11 +1173,15 @@ void AppClient::draw_start() {
         for (auto *item: app->clients)
             item->is_context_current = false;
         // TODO: this might be failing because we are doing it too fast when in opengl mode, because for some reason we never sleep?
+#ifndef WINBAR_WAYLAND
         glXMakeContextCurrent(app->display, gl_drawable, gl_drawable, context);
+#endif
         is_context_current = true;
     }
     if (just_changed_size) {
+#ifndef WINBAR_WAYLAND
         glXMakeContextCurrent(app->display, gl_drawable, gl_drawable, context);
+#endif
         glMatrixMode(GL_PROJECTION);
         glLoadIdentity();
         glViewport(0, 0, bounds->w, bounds->h);
@@ -1189,7 +1193,9 @@ void AppClient::draw_start() {
 
 void AppClient::draw_end(bool reset_input) {
     //printf("draw_end: %s\n", name.c_str());
+#ifndef WINBAR_WAYLAND
     glXSwapBuffers(app->display, gl_drawable);
+#endif
     just_changed_size = false;
     previous_redraw_time = get_current_time_in_ms();
 }

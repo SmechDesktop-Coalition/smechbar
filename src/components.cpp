@@ -36,10 +36,9 @@ void scrollpane_scrolled(AppClient *client,
 #ifdef TRACY_ENABLE
     ZoneScoped;
 #endif
-    auto cookie = xcb_xkb_get_state(client->app->connection, client->keyboard->device_id);
-    auto reply = xcb_xkb_get_state_reply(client->app->connection, cookie, nullptr);
+    uint32_t current_mods = platform_modifier_state(client->app, client);
     
-    if (reply->mods & XKB_KEY_Shift_L || reply->mods & XKB_KEY_Control_L) {
+    if (current_mods & XKB_KEY_Shift_L || current_mods & XKB_KEY_Control_L) {
         container->scroll_h_real += scroll_x * scroll_amount + scroll_y * scroll_amount;
     } else {
         container->scroll_h_real += scroll_x * scroll_amount;
@@ -1552,10 +1551,9 @@ clicked_textarea(AppClient *client, cairo_t *cr, Container *container) {
     bool inside =
             pango_layout_xy_to_index(layout, x * PANGO_SCALE, y * PANGO_SCALE, &index, &trailing);
     
-    auto cookie = xcb_xkb_get_state(client->app->connection, client->keyboard->device_id);
-    auto reply = xcb_xkb_get_state_reply(client->app->connection, cookie, nullptr);
+    uint32_t current_mods = platform_modifier_state(client->app, client);
     
-    bool shift = reply->mods & XKB_KEY_Shift_L;
+    bool shift = current_mods & XKB_KEY_Shift_L;
     
     move_cursor(data, index + trailing, shift);
     update_preffered_x(client, container);
@@ -1675,10 +1673,9 @@ drag_start_textarea(AppClient *client, cairo_t *cr, Container *container) {
     app_timeout_create(client->app, client, 0, drag_timeout, container, const_cast<char *>(__PRETTY_FUNCTION__));
     blink_on(client->app, client, container);
     
-    auto cookie = xcb_xkb_get_state(client->app->connection, client->keyboard->device_id);
-    auto reply = xcb_xkb_get_state_reply(client->app->connection, cookie, nullptr);
+    uint32_t current_mods = platform_modifier_state(client->app, client);
     
-    bool shift = reply->mods & XKB_KEY_Shift_L;
+    bool shift = current_mods & XKB_KEY_Shift_L;
     
     move_cursor(data, index + trailing, shift);
 }
@@ -1708,10 +1705,9 @@ mouse_down_textarea(AppClient *client, cairo_t *cr, Container *container) {
     bool inside =
             pango_layout_xy_to_index(layout, x * PANGO_SCALE, y * PANGO_SCALE, &index, &trailing);
     
-    auto cookie = xcb_xkb_get_state(client->app->connection, client->keyboard->device_id);
-    auto reply = xcb_xkb_get_state_reply(client->app->connection, cookie, nullptr);
+    uint32_t current_mods = platform_modifier_state(client->app, client);
     
-    bool shift = reply->mods & XKB_KEY_Shift_L;
+    bool shift = current_mods & XKB_KEY_Shift_L;
     
     move_cursor(data, index + trailing, shift);
 }

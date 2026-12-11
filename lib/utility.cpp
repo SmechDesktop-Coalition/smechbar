@@ -797,8 +797,6 @@ bool there_is_a_compositor(App *app) {
 static long last_check = 0;
 static bool previous_result = false;
 
-#endif
-
 bool screen_has_transparency(App *app) {
 #ifdef TRACY_ENABLE
     ZoneScoped;
@@ -810,6 +808,10 @@ bool screen_has_transparency(App *app) {
     }
     return previous_result;
 }
+#else
+// Wayland surfaces are ARGB; the compositor composites them.
+bool screen_has_transparency(App *app) { return true; }
+#endif
 
 ArgbColor correct_opaqueness(AppClient *client, ArgbColor color) {
 #ifdef TRACY_ENABLE

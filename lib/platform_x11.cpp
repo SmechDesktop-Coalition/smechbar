@@ -597,6 +597,10 @@ int platform_root_height(App *app) {
     return app->screen->height_in_pixels;
 }
 
+int platform_root_width(App *app) {
+    return app->screen->width_in_pixels;
+}
+
 void platform_pointer_ungrab(App *app) {
     xcb_ungrab_button(app->connection, XCB_BUTTON_INDEX_ANY, app->grab_window, XCB_MOD_MASK_ANY);
 }

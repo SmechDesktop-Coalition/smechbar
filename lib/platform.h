@@ -151,6 +151,7 @@ bool platform_client_global_bounds(App *app, AppClient *client, int *x, int *y, 
 
 // Height of the whole screen area (X11: the root window).
 int platform_root_height(App *app);
+int platform_root_width(App *app);
 
 // Release any pointer grab the app holds.  X11: xcb_ungrab_button on app->grab_window.  Wayland: nothing to do.
 void platform_pointer_ungrab(App *app);

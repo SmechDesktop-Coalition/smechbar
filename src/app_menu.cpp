@@ -574,7 +574,7 @@ app_menu_width() {
     if (any_pinned) {
 		int total_w = 320 * config->dpi + (342 * config->dpi) + (342 * config->dpi * winbar_settings->extra_live_tile_pages);
 		bool will_save = false;
-		while (total_w >= app->screen->width_in_pixels && winbar_settings->extra_live_tile_pages >= 1) {
+		while (total_w >= platform_root_width(app) && winbar_settings->extra_live_tile_pages >= 1) {
 			total_w -= 342 * config->dpi;
 			winbar_settings->extra_live_tile_pages -= 1;
 			will_save = true;
@@ -1122,7 +1122,7 @@ void live_tiles_resize_popup(AppClient *client, cairo_t *cr, Container *containe
     settings.x = client->bounds->x + client->bounds->w - 4 * config->dpi;
     settings.y = client->bounds->y + container->real_bounds.y;
     if (app->screen) {
-        if (settings.y + settings.h > app->screen->height_in_pixels) {
+        if (settings.y + settings.h > platform_root_height(app)) {
             settings.y = client->mouse_current_y + client->bounds->y - settings.h;
         }
     }
@@ -1273,7 +1273,7 @@ right_clicked_application(AppClient *client, cairo_t *cr, Container *container) 
     settings.x = client->mouse_current_x + client->bounds->x;
     settings.y = client->mouse_current_y + client->bounds->y;
     if (app->screen) {
-        if (settings.y + settings.h > app->screen->height_in_pixels) {
+        if (settings.y + settings.h > platform_root_height(app)) {
             settings.y = client->mouse_current_y + client->bounds->y - settings.h;
         }
     }
@@ -1335,7 +1335,7 @@ right_clicked_live_tile(AppClient *client, cairo_t *cr, Container *container) {
     settings.x = client->mouse_current_x + client->bounds->x;
     settings.y = client->mouse_current_y + client->bounds->y;
     if (app->screen) {
-        if (settings.y + settings.h > app->screen->height_in_pixels) {
+        if (settings.y + settings.h > platform_root_height(app)) {
             settings.y = client->mouse_current_y + client->bounds->y - settings.h;
         }
     }

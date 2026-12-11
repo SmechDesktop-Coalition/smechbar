@@ -34,6 +34,21 @@ struct xcb_ewmh_connection_t { char opaque_unused; };
 #define XCB_MOD_MASK_CONTROL 4
 #endif
 
+#ifndef XCB_BUTTON_INDEX_1
+#define XCB_BUTTON_INDEX_1 1
+#define XCB_BUTTON_INDEX_2 2
+#define XCB_BUTTON_INDEX_3 3
+#define XCB_BUTTON_INDEX_4 4
+#define XCB_BUTTON_INDEX_5 5
+#endif
+
+// Cursor-font numbers Winbar stores in AppClient::cursor_type (the Wayland engine maps them to cursor names)
+#ifndef XC_left_ptr
+#define XC_left_ptr 68
+#define XC_sb_h_double_arrow 108
+#define XC_sb_v_double_arrow 116
+#endif
+
 struct _XDisplay;
 typedef struct _XDisplay Display;
 struct XVisualInfo;

@@ -14,8 +14,11 @@ RIGRUN="$HERE/rig-run.sh"
 FAILS=0
 
 rig_up() {
-    pkill -f /usr/bin/kwin_wayland; pkill -x sway; sleep 1
+    pkill -f /usr/bin/kwin_wayland; pkill -f /usr/lib/kwin-smechdesktop; pkill -x sway; sleep 1
+    # The previous run's portals keep a FUSE mount (doc/) inside the runtime dir and stop rm -rf from clearing it.
+    pkill -f xdg-document-portal; pkill -f xdg-desktop-portal; pkill -x sni-test-item; pkill -x smechbar; sleep 1
     local rt=$OUT/runtime
+    if [ -d "$rt/doc" ]; then fusermount -uz "$rt/doc" 2>/dev/null; fusermount3 -uz "$rt/doc" 2>/dev/null; fi
     rm -rf "$rt"; mkdir -p "$rt"; chmod 700 "$rt"
     export XDG_RUNTIME_DIR=$rt WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 KWIN_COMPOSE=Q
     unset WAYLAND_DISPLAY DISPLAY

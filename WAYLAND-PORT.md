@@ -48,6 +48,37 @@ stay. Windows become Wayland surfaces:
 | 5 | Remove or port the GLX path | not started |
 | 6 | Packaging, session autostart, tests in a nested KWin | milestone-1 packaging drafted |
 
+## Scope decision (2026-12-11): start menu and settings only, no search
+
+The next Winbar parts to run on Wayland are the **start menu** (`src/app_menu.cpp`, 3,031 lines) and the **settings
+menu** (`src/settings_menu.cpp`, 3,582 lines). **Search (`src/search_menu.cpp`) is out of scope** and is not ported.
+Date, Wi-Fi, Bluetooth, volume, plugins, ChatGPT and the other popups stay as they are (SmechBar's native front end
+already shows its own indicators).
+
+Why an engine first: both menus are written against Winbar's own widget engine (`Container`, `AppClient`, `App`:
+66 and 79 uses). They contain few direct X11 calls (23 in the start menu, 4 in settings), so the menus themselves are
+a small port. What they cannot do is run until there is a Wayland engine under them. Rewriting them natively in
+`smechbar-wl.c` would be faster but would not keep Winbar's look and feel and could not go upstream, so it is not
+the plan.
+
+### Plan (each step builds, X11 stays the default, the Wayland engine is an opt-in build option)
+
+| # | Step | Done when |
+|---|---|---|
+| 1 | Wayland engine skeleton `lib/application_wl.cpp`: connection, event loop joined to Winbar's timers and pollers, a layer-shell surface, a cairo image surface on `wl_shm` (allocated per frame), pointer and keyboard input translated to Winbar's events | a test window draws a `Container` tree and reacts to the pointer and keys in the nested KWin |
+| 2 | Widen the seam in `lib/platform.h`: popup placement by absolute coordinates, grabs and outside-click close, cursor, screen size and scale, clipboard (the parts the two menus use) | the X11 build still passes; the Wayland build provides each call |
+| 3 | Start menu: replace its 23 X11 calls, cut the search hooks (typing no longer opens search; no search-field positioning), make the start button open it | the menu opens from the bar, lists applications, launches one |
+| 4 | Settings: replace its 4 X11 calls, remove the Search tab and the Search Field option, make the settings file not write search entries | the settings window opens, a change is saved and read back |
+| 5 | UI tests in the nested KWin for steps 3 and 4 (as `wayland/tests/ui-*.sh`) | the suites pass on a clean rig |
+
+### Open questions for this scope
+
+- How the two menus are opened from SmechBar's native front end (`smechbar-wl.c`) while the Winbar code runs as its
+  own process: a launched helper, or the Winbar engine hosting the whole bar. Decided at step 3.
+- The GL path (GLX) is not ported; the menus must draw with cairo only (phase 5 of the table above).
+- Upstream: the engine and the two menus go to the upstream-neutral branch; search stays upstream's and keeps working on
+  X11 there. The Wayland build leaves it out for now, and that exclusion is documented in the PR.
+
 ## Test setup (no GPU needed)
 
 Headless `sway` (pixman) as the fake display, SmechDesktop KWin nested inside it with `KWIN_COMPOSE=Q` (software), `grim`

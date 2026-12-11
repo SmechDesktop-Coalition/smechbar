@@ -4,7 +4,11 @@
 #define TASKBAR_H
 
 #include <utility.h>
+#ifdef WINBAR_WAYLAND
+#include "x11_shim_wl.h"
+#else
 #include <xcb/xcb_aux.h>
+#endif
 #include "application.h"
 #include "drawer.h"
 

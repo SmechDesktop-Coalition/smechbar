@@ -7,7 +7,11 @@
 
 #include <application.h>
 #include <string>
+#ifdef WINBAR_WAYLAND
+#include "x11_shim_wl.h"
+#else
 #include <xcb/xcb.h>
+#endif
 
 class Sortable {
 public:

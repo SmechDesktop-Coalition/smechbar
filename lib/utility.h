@@ -4,7 +4,11 @@
 #include "application.h"
 
 #include "defer.h"
+#ifdef WINBAR_WAYLAND
+#include "x11_shim_wl.h"
+#else
 #include <cairo-xcb.h>
+#endif
 #include <container.h>
 #include <pango/pangocairo.h>
 #include <pango/pango-layout.h>

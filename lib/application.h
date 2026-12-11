@@ -5,10 +5,14 @@
 #include "easing.h"
 
 #include "platform.h"
+#ifdef WINBAR_WAYLAND
+#include "x11_shim_wl.h"
+#else
 #include <X11/X.h>
 #include <X11/Xlib-xcb.h>
 #include <X11/Xlib.h>
 #include <cairo-xcb.h>
+#endif
 #include <cairo.h>
 #include <inttypes.h>
 #include <list>
@@ -18,15 +22,21 @@
 #include <string>
 #include <sys/epoll.h>
 #include <thread>
+#ifdef WINBAR_WAYLAND
+#else
 #include <xcb/xcb.h>
 #include <xcb/xcb_atom.h>
 #include <xcb/xcb_ewmh.h>
 #include <xcb/xcb_icccm.h>
+#endif
 #include <zconf.h>
+#ifdef WINBAR_WAYLAND
+#else
 #include <X11/Xlib.h>
 #include <GL/glew.h>
 #include <GL/glx.h>
 #include <X11/extensions/Xrender.h>
+#endif
 #include <map>
 #include <any>
 #include <typeindex>

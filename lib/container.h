@@ -7,11 +7,15 @@
 #include <utility>
 #include <vector>
 #include <memory>
+#ifdef WINBAR_WAYLAND
+#include "x11_shim_wl.h"
+#else
 #include <xcb/xcb_event.h>
 #include <xcb/xproto.h>
 #include <GL/glew.h>
 #include <GL/glx.h>
 #include <xkbcommon/xkbcommon-x11.h>
+#endif
 #include <xkbcommon/xkbcommon.h>
 #include <glm/glm.hpp>
 #include <iostream>
@@ -21,9 +25,12 @@
 
 #define explicit dont_use_cxx_explicit
 
+#ifdef WINBAR_WAYLAND
+#else
 #include <xcb/xcb_keysyms.h>
 #include <xcb/xkb.h>
 #include <xcb/xcb_cursor.h>
+#endif
 #include <pango/pango-font.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <pango/pango.h>

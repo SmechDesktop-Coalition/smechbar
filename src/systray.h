@@ -6,7 +6,11 @@
 #define APP_SYSTRAY_H
 
 #include <vector>
+#ifdef WINBAR_WAYLAND
+#include "x11_shim_wl.h"
+#else
 #include <xcb/xproto.h>
+#endif
 
 void register_as_systray();
 

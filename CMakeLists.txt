@@ -112,3 +112,9 @@ endforeach ()
 #
 install(TARGETS ${project_name}
         DESTINATION /usr/bin/)
+
+# The experimental Wayland engine (target winbar-wl); off by default, the X11 build above is unchanged.
+option(WINBAR_WAYLAND "Build the experimental Wayland engine (winbar-wl)" OFF)
+if (WINBAR_WAYLAND)
+    include(lib/wayland.cmake)
+endif ()

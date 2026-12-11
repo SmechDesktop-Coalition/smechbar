@@ -82,6 +82,30 @@ the plan.
 - Upstream: the engine and the two menus go to the upstream-neutral branch; search stays upstream's and keeps working on
   X11 there. The Wayland build leaves it out for now, and that exclusion is documented in the PR.
 
+## Engine to-do list (measured 2026-12-11)
+
+`cmake -DWINBAR_WAYLAND=ON` and `make winbar-wl` compile every file of the target (shared widget code, the start menu,
+`components.cpp`, `settings_menu.cpp`) and the link then reports **65 undefined symbols** (999 references).  That list
+is the engine's work, in three groups:
+
+1. **Engine API of `lib/application.h`, to be written in `lib/application_wl.cpp`:** `app_new`, `app_main`, `app_clean`,
+   `client_new`, `client_show`, `client_hide`, `client_close`, `client_close_threaded`, `client_layout`, `client_by_name`,
+   `client_create_animation`, `request_refresh`, `valid_client`, `paint_container`, `set_cursor`, `clipboard_set`,
+   `app_timeout_create`, `app_timeout_replace`, `app_timeout_stop`, `clear_data_for`, `force_close`, and the GL pieces
+   (`update_my_projection`, `gl_surface::gl_surface`) as stubs because the Wayland engine never creates a GL context.
+2. **The 13 seam calls in `lib/platform.h`, Wayland versions:** `platform_flush`, `platform_sync`, `platform_focus`,
+   `platform_modifier_state`, `platform_client_configure`, `platform_client_global_position`,
+   `platform_client_global_bounds`, `platform_client_set_title`, `platform_client_set_transient_for`,
+   `platform_client_release_cursor`, `platform_pointer_ungrab`, `platform_root_width`, `platform_root_height`.
+3. **Host hooks that come from the taskbar, search and `main`:** the globals `app`, `config`, `screens`,
+   `active_tab`, `icon_width`; `main`; no-ops for what has no meaning without a Winbar taskbar
+   (`show_taskbar_for_start_menu`, `restore_taskbar_after_start_menu`, `active_window_changed`, `on_desktop_change`,
+   `label_change`, `update_time`); no-ops for search (`start_search_menu`, `set_textarea_active`, `set_textarea_inactive`,
+   `send_key_actual`); the D-Bus power and file actions (`dbus_computer_logoff`, `dbus_computer_restart`,
+   `dbus_computer_shut_down`, `dbus_open_in_folder`, `bluetooth_running`, `script_exists`, `command_with_client`,
+   `allow_audio_thread_creation`, `restart`, `slept`, `rounded_rect`, `TextAreaSettings::TextAreaSettings`) taken from
+   the existing sources where they are not X11, written as small helpers where they are.
+
 ## Test setup (no GPU needed)
 
 Headless `sway` (pixman) as the fake display, SmechDesktop KWin nested inside it with `KWIN_COMPOSE=Q` (software), `grim`

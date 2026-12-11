@@ -94,6 +94,7 @@ static char timestr[16], datestr[32], longdate[64];
 static bool showing_desktop;
 static pid_t launcher_pid;        // the launcher started from the start button, while it is still running
 static bool start_pressed;
+static volatile bool start_menu_open;   // the start menu program (winbar-wl) says its menu is on screen
 static bool labels;               // task buttons with titles (Winbar's "labels" setting) instead of icon-only
 static bool debug;
 static pid_t spawn(const char *cmd);
@@ -1285,6 +1286,14 @@ static void watcher_lost(GDBusConnection *c, const gchar *name, gpointer ud) {
                            g_variant_new("(s)", host), NULL, G_DBUS_CALL_FLAGS_NONE, 3000, NULL, NULL, NULL);
 }
 
+static void menu_signal(GDBusConnection *c, const gchar *sender, const gchar *obj, const gchar *iface, const gchar *sig, GVariant *params, gpointer ud) {
+    (void)c; (void)sender; (void)obj; (void)iface; (void)sig; (void)ud;
+    gboolean visible = FALSE;
+    g_variant_get(params, "(b)", &visible);
+    start_menu_open = visible;
+    sni_wake();
+}
+
 static void *sni_thread(void *arg) {
     (void)arg;
     sni_ctx = g_main_context_new();
@@ -1292,6 +1301,8 @@ static void *sni_thread(void *arg) {
     GError *err = NULL;
     sni_conn = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &err);
     if (!sni_conn) { if (debug) fprintf(stderr, "smechbar: no session bus, no tray (%s)\n", err ? err->message : "?"); if (err) g_error_free(err); return NULL; }
+    g_dbus_connection_signal_subscribe(sni_conn, NULL, "org.smechdesktop.Winbar", "StartMenuVisible", "/Winbar", NULL, G_DBUS_SIGNAL_FLAGS_NONE,
+                                       menu_signal, NULL, NULL);
     g_bus_own_name_on_connection(sni_conn, "org.kde.StatusNotifierWatcher", G_BUS_NAME_OWNER_FLAGS_NONE, watcher_acquired, watcher_lost, NULL, NULL);
     char host[96];
     snprintf(host, sizeof host, "org.kde.StatusNotifierHost-%d", (int)getpid());
@@ -1541,9 +1552,9 @@ static void draw(void) {
     cairo_rectangle(cr, 0, 0, width, 1);
     cairo_fill(cr);
 
-    // start tile: the mascot, as big as the bar allows; lit only while it is pressed or its launcher is open
+    // start tile: the mascot, as big as the bar allows; lit only while it is pressed, its launcher is open or the start menu is on screen
     {
-        if (start_pressed || launcher_pid > 0) {
+        if (start_pressed || launcher_pid > 0 || start_menu_open) {
             set(cr, c_accent, 0.35);
             rrect(cr, 2, 3, START_W - 4, height - 5, 9);
             cairo_fill(cr);
@@ -2385,7 +2396,8 @@ static void p_button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint
     int h = hit(px, py);
     if (h == H_START && b == BTN_LEFT) {
         start_pressed = true;
-        launcher_pid = spawn("smechdesktop-launcher 2>/dev/null || /usr/libexec/smechdesktop/smechdesktop-launcher");
+        // The start menu (winbar-wl) answers this D-Bus call; when it is not running, the call fails and the plain launcher opens.
+        launcher_pid = spawn("dbus-send --session --type=method_call --print-reply --dest=org.smechdesktop.Winbar /Winbar org.smechdesktop.Winbar.toggleStartMenu >/dev/null 2>&1 || smechdesktop-launcher 2>/dev/null || /usr/libexec/smechdesktop/smechdesktop-launcher");
         dirty = true;
         return;
     }

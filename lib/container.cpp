@@ -1279,6 +1279,9 @@ void main()
 
 )";
     
+#ifdef WINBAR_WAYLAND
+    return; // the Wayland engine draws with cairo only: no GL context exists to compile shaders in
+#endif
     // Compile shaders, link program, and create vertex buffers here
     // ... (This part depends on your setup)
     
@@ -1539,6 +1542,9 @@ void ShapeRenderer::set_color(glm::vec4 top_left_rgba, glm::vec4 top_right_rgba,
 // We now allocate enough space for 4 vertices, each with 8 floats.
 //
 void ShapeRenderer::initialize() {
+#ifdef WINBAR_WAYLAND
+    return; // no GL context in the Wayland engine
+#endif
     // Compile shaders and create shader program.
     GLuint vertexShader = compileShader(vertexShaderSource, GL_VERTEX_SHADER);
     GLuint fragmentShader = compileShader(fragmentShaderSource, GL_FRAGMENT_SHADER);

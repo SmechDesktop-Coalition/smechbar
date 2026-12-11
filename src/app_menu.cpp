@@ -709,6 +709,9 @@ when_key_event(AppClient *client,
     }
     
     if (is_string) {
+#ifdef WINBAR_WAYLAND
+        return; // search is not part of this port yet: typing does nothing, instead of closing the menu
+#endif
         if (winbar_settings->search_behaviour == "Fully Disabled")
             return;
         
@@ -743,6 +746,12 @@ when_key_event(AppClient *client,
 
 static void
 clicked_off(AppClient *client, cairo_t *cr, Container *container) {
+#ifdef WINBAR_WAYLAND
+    // On X11 this quits Winbar.  The session does not restart the menu program, so here it only closes the menu.
+    if (auto *menu = client_by_name(client->app, "app_menu"))
+        client_close_threaded(client->app, menu);
+    return;
+#endif
     client->app->running = false;
     force_close = true;
 }
@@ -2932,6 +2941,11 @@ void start_app_menu(bool autoclose) {
     settings.h = winbar_settings->start_menu_height * config->dpi;
     settings.x = app->bounds.x;
     settings.y = app->bounds.h - settings.h - config->taskbar_height;
+#ifdef WINBAR_WAYLAND
+    // SmechBar is the bar (another program): the menu sits at the left, 8 pixels above it, like SmechBar's own popups
+    settings.x = 8;
+    settings.y = app->bounds.h - config->taskbar_height - 8 - settings.h;
+#else
     if (auto *taskbar = client_by_name(app, "taskbar")) {
         auto *super = container_by_name("super", taskbar->root);
         auto field_search = container_by_name("field_search", taskbar->root);
@@ -2950,6 +2964,7 @@ void start_app_menu(bool autoclose) {
         }
         settings.y = taskbar->bounds->y - settings.h;
     }
+#endif
     settings.skip_taskbar = true;
     settings.decorations = false;
     settings.override_redirect = true;

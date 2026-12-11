@@ -9,6 +9,11 @@ Files: *
 Copyright: 2026 Smech
 License: GPL-3+
 
+Files: protocols/blur.xml
+Copyright: 2015 Martin Gräßlin
+ 2015 Marco Martin
+License: LGPL-2.1+
+
 Files: protocols/plasma-window-management.xml
 Copyright: 2013-2014 Pier Luigi Fiorini
 License: LGPL-2.1+

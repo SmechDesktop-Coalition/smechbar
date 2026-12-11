@@ -25,7 +25,7 @@ echo "start button (tile corner pixel, bar origin: x 2, y 842):"
 rig_shot "$OUT/pins-rest.png"; REST=$(pixel "$OUT/pins-rest.png" 12 848)
 say "abs 30 870" 2; rig_shot "$OUT/pins-hover.png"; HOVER=$(pixel "$OUT/pins-hover.png" 12 848)
 say "click" 4;      rig_shot "$OUT/pins-lit.png";   LIT=$(pixel "$OUT/pins-lit.png" 12 848)
-pkill fuzzel; sleep 2; say "abs 700 400" 1
+pkill fuzzel; say "abs 700 400" 1; say "click" 2.5     # closes the start menu (a click outside it) or does nothing without one
 rig_shot "$OUT/pins-after.png"; AFTER=$(pixel "$OUT/pins-after.png" 12 848)
 check "unlit at rest (same as the bar background)" eq "$REST" "$(pixel "$OUT/pins-rest.png" 700 880)"
 check "not highlighted on hover" eq "$HOVER" "$REST"

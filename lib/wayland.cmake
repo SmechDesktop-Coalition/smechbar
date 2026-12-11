@@ -24,7 +24,7 @@ set(WL_PROTO_DIR ${CMAKE_SOURCE_DIR}/wayland/protocols)
 set(WL_GEN_DIR ${CMAKE_BINARY_DIR}/wl-gen)
 file(MAKE_DIRECTORY ${WL_GEN_DIR})
 set(WL_GEN_SOURCES)
-foreach (proto IN ITEMS xdg-shell wlr-layer-shell-unstable-v1)
+foreach (proto IN ITEMS xdg-shell wlr-layer-shell-unstable-v1 blur)
     add_custom_command(
             OUTPUT ${WL_GEN_DIR}/${proto}-client.h ${WL_GEN_DIR}/${proto}-protocol.c
             COMMAND ${WAYLAND_SCANNER} client-header ${WL_PROTO_DIR}/${proto}.xml ${WL_GEN_DIR}/${proto}-client.h
@@ -39,7 +39,11 @@ list(FILTER WL_LIB_SOURCES EXCLUDE REGEX "lib/(application|platform_x11|dpi|audi
 set(WL_SRC_SOURCES
         ${CMAKE_SOURCE_DIR}/src/app_menu.cpp
         ${CMAKE_SOURCE_DIR}/src/components.cpp
-        ${CMAKE_SOURCE_DIR}/src/settings_menu.cpp)
+        ${CMAKE_SOURCE_DIR}/src/settings_menu.cpp
+        ${CMAKE_SOURCE_DIR}/src/config.cpp
+        ${CMAKE_SOURCE_DIR}/src/globals.cpp
+        ${CMAKE_SOURCE_DIR}/src/wl_support.cpp
+        ${CMAKE_SOURCE_DIR}/src/main_wl.cpp)
 set(WL_ENGINE ${CMAKE_SOURCE_DIR}/lib/application_wl.cpp)
 if (NOT EXISTS ${WL_ENGINE})
     set(WL_ENGINE)

@@ -43,7 +43,7 @@ stay. Windows become Wayland surfaces:
 | 0 | Baseline: build upstream X11 Winbar unmodified on this machine | see below |
 | 1 | Milestone-1 front end: layer-shell dock, KWin task list, clock, brand colors (`wayland/smechbar-wl.c`) | **works** (screenshot-verified in a headless nested KWin; clicks untested) |
 | 2 | Platform seam: `lib/platform.h` (window, surface, input events, clipboard, cursor, outputs); remove `xcb_*` from `App`/`AppClient`/`Handler` | in progress: flush/sync/focus, window activate/close, window events, window add/remove + active tracking (neutral PlatformWindowId), window info query, thumbnail capture, drag-and-drop done; own-window events, input, clipboard, outputs, minimize/restore state remain |
-| 3 | Wayland engine: `lib/application_wl.cpp` (connection, event loop integration with Winbar's timers/pollers, surfaces, shm painting, input translation) | not started |
+| 3 | Wayland engine: `lib/application_wl.cpp` (connection, event loop integration with Winbar's timers/pollers, surfaces, shm painting, input translation) | **works for the start menu** (target `winbar-wl`, see below); not yet for the taskbar, search or the other popups |
 | 4 | Port subsystems off X11: taskbar (window list), windows_selector, systray (SNI), root/dock, dpi, xbacklight, notifications, settings/search/app/date/wifi/bluetooth/volume/plugins/chatgpt popups | not started |
 | 5 | Remove or port the GLX path | not started |
 | 6 | Packaging, session autostart, tests in a nested KWin | milestone-1 packaging drafted |
@@ -118,3 +118,56 @@ to capture. Scripts live outside the repo for now (`sd-up.sh`, `sd-x.sh`).
 - KDE's service database is empty without an `applications.menu`; SmechDesktop ships a minimal one.
 - A shared `wl_shm` buffer that the compositor never releases stalls redraws; allocate per frame.
 - A listener struct with NULL slots crashes on events the compositor does send (e.g. `wl_pointer.frame`).
+
+## The start menu on Wayland (`winbar-wl`) — built 2026-12-11
+
+Winbar's own start menu (`src/app_menu.cpp`, unchanged except for the `#ifdef WINBAR_WAYLAND` places listed below) runs on
+Wayland as a separate background program. Build and run:
+
+    cmake -DWINBAR_WAYLAND=ON <source> && make winbar-wl     # needs glm, glew, pipewire, wayland, xkbcommon dev packages
+    winbar-wl                                                # the session starts it (config/xdg/autostart in smechdesktop)
+
+How it fits together:
+
+- `winbar-wl` owns the D-Bus name `org.smechdesktop.Winbar` (object `/Winbar`). `toggleStartMenu`, `showStartMenu` and
+  `hideStartMenu` open and close the menu. KWin's Meta-key shortcut and the start button of SmechBar call `toggleStartMenu`; when
+  nobody answers, SmechBar runs the plain launcher (`smechdesktop-launcher`) instead. The program emits `StartMenuVisible(b)` so
+  SmechBar can light its start tile while the menu is open.
+- `lib/application_wl.cpp` is the Wayland engine. The code that does not touch the display server (timers, animations, container
+  painting, hit testing, dispatch of mouse and keys to containers) is copied from `application.cpp` unchanged; the rest is new:
+  every Winbar window is a wlr-layer-shell surface on the overlay layer placed at absolute coordinates, pixels go from a cairo
+  image surface into a fresh `wl_shm` buffer per frame, input comes from `wl_pointer` and `wl_keyboard` (key repeat in the
+  client), the cursor from `wl_cursor`, the clipboard from `wl_data_device`, and the translucent backgrounds ask KWin for blur
+  (`org_kde_kwin_blur`).
+- Layer-shell has no popup grab, so a transparent full-screen surface sits under the open popups: a click on it closes them (what
+  the X11 root grab did), and a popup that loses keyboard focus closes (what `FOCUS_OUT` did).
+- `src/main_wl.cpp` is `main.cpp` without the X11 parts. `src/wl_support.cpp` holds the functions the menu calls that belong to
+  parts of Winbar this build does not contain; each one does the smallest honest thing:
+
+  | Function | What it does here |
+  |---|---|
+  | `show_taskbar_for_start_menu`, `restore_taskbar_after_start_menu`, `active_window_changed`, `on_desktop_change`, `label_change`, `update_time`, `set_textarea_active`, `set_textarea_inactive` | nothing: the bar is SmechBar, another program |
+  | `start_search_menu`, `load_historic_apps` | nothing: search is not part of this port, so typing in the menu does nothing |
+  | `script_exists` | looks the program up in `PATH` (the X11 build checks its script list) |
+  | `dbus_computer_logoff`, `_restart`, `_shut_down`, `dbus_open_in_folder` | `loginctl`, `systemctl`, `xdg-open` |
+  | `icon_width`, `rounded_rect`, `TextAreaSettings`, `gl_surface`, a few globals | the same values/code as the X11 files they come from |
+
+- `start_app_menu` places the menu at the left, 8 pixels above the bar (`SMECHBAR_BAR_HEIGHT`, default 56); the stand-in
+  "taskbar" client of `main_wl.cpp` only carries the start button geometry the menu reads. The menu's "Off" entry (quit Winbar on
+  X11) only closes the menu. "Reload" restarts the program.
+- The GL path is not used (no GL context exists); `container.cpp` skips the shader setup in the Wayland build. The icon cache is built
+  once at start without the second window the X11 build shows.
+
+Tests: `wayland/tests/ui-startmenu.sh` (16 checks: autostart by the session, start button, lit tile, D-Bus call, outside click, power
+list, starting an app, fallback launcher) and `ui-pins.sh` run in the nested-session rig.
+
+Not done, and why:
+
+- **Fonts.** Upstream Winbar's default fonts, `Segoe UI Variable Mod` and `Segoe MDL2 Assets Mod`, are altered copies of Microsoft's
+  fonts and come in `winbar.zip`. They cannot be redistributed in a Debian or Ubuntu package, so the menu is not packaged yet: it
+  needs an open text font and an open icon font with a mapping of the glyph codes (`config->icons`, about 40 codes in `app_menu.cpp`).
+- **Packaging.** The `smechbar` Debian source package contains only `wayland/`; `winbar-wl` needs `lib/` and `src/` in it, a copyright
+  file for the bundled third-party code (stb, hsluv, picomath, fts_fuzzy_match, INIReader) and the new build dependencies, all checked
+  with `lrc`, `licensecheck`, `cme` and `lintian`.
+- Blur could not be tested: the rig composites in software and KWin's blur effect needs OpenGL.
+- Search, the other Winbar popups, hover-to-open, HiDPI (the buffer scale is 1) and the slide-in animation are not ported.

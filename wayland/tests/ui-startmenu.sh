@@ -1,0 +1,89 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Smech
+#
+# UI test for the start menu (winbar-wl, the Wayland port of Winbar's start menu) in the nested SmechDesktop session of
+# the harness: the session autostarts the menu, the start button of SmechBar and the D-Bus call behind the Meta key open
+# it, a click outside closes it, an app entry starts the app, and without the menu program the button falls back to the
+# plain launcher.  Pointer coordinates are those of this rig (host display 1600x900, bar at the bottom, menu at the left).
+#
+#   wayland/tests/ui-startmenu.sh
+#
+# Needs: smechbar and smechdesktop-generic installed, winbar-wl in the PATH of the session (/usr/bin or /usr/local/bin),
+# /usr/share/winbar with the resources of Winbar, plus what harness.sh needs.
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+export OUT=${OUT:-/tmp/startmenu-ui}
+# shellcheck disable=SC1091
+. "$HERE/harness.sh"
+command -v winbar-wl >/dev/null || { echo "skip: winbar-wl is not installed"; exit 0; }
+[ -d /usr/share/winbar ] || { echo "skip: /usr/share/winbar (Winbar's resources) is not installed"; exit 0; }
+rm -rf "$OUT"/*.png "$OUT"/*.log "$OUT/launched"
+# A fresh entry of its own: it is the newest app, so the menu lists it first under "Recently added" and the click lands on it.
+APPDIR=$HOME/.local/share/applications
+mkdir -p "$APPDIR"
+cat > "$APPDIR/zz-startmenu-test.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Start Menu Test
+Exec=touch $OUT/launched
+DESKTOP
+trap 'rm -f "$APPDIR/zz-startmenu-test.desktop"' EXIT
+
+# The plain launcher is replaced by a marker program: fuzzel itself aborts in this headless rig (cairo size error), which
+# says nothing about the fallback logic under test.  smechdesktop-launcher runs SMECHDESKTOP_LAUNCHER when it is set.
+export SMECHDESKTOP_LAUNCHER='sleep 4321'
+rig_up 700
+. "$OUT/env"
+pointer_up
+
+name_owned() {
+    dbus-send --session --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner \
+        string:org.smechdesktop.Winbar 2>/dev/null | grep -q "boolean true"
+}
+toggle() { dbus-send --session --type=method_call --dest=org.smechdesktop.Winbar /Winbar org.smechdesktop.Winbar.toggleStartMenu; sleep 2.5; }
+# a pixel inside the menu panel: differs from the bare desktop when the menu is open
+menu_pixel() { pixel "$1" 170 600; }
+
+for _ in $(seq 1 90); do name_owned && break; sleep 1; done
+check "the session started the menu program (it owns org.smechdesktop.Winbar)" name_owned
+check "the Meta key is bound to the menu's D-Bus call" grep -q '^Meta=org.smechdesktop.Winbar,/Winbar,org.smechdesktop.Winbar,toggleStartMenu' /usr/share/smechdesktop/xdg/kwinrc
+rig_shot "$OUT/a-closed.png"
+
+echo "start button:"
+say "abs 30 870" 1; say "click" 2.5; rig_shot "$OUT/b-button.png"
+check "the start button opens the menu" test "$(menu_pixel $OUT/b-button.png)" != "$(menu_pixel $OUT/a-closed.png)"
+check "the start tile is lit while the menu is open" test "$(pixel $OUT/b-button.png 12 848)" != "$(pixel $OUT/a-closed.png 12 848)"
+say "abs 30 870" 1; say "click" 2.5; rig_shot "$OUT/c-button-again.png"
+check "a second click on the button closes it" test "$(menu_pixel $OUT/c-button-again.png)" = "$(menu_pixel $OUT/a-closed.png)"
+check "the start tile is unlit again" test "$(pixel $OUT/c-button-again.png 12 848)" = "$(pixel $OUT/a-closed.png 12 848)"
+
+echo "D-Bus call (what the Meta key sends):"
+toggle; rig_shot "$OUT/d-dbus-open.png"
+check "toggleStartMenu opens the menu" test "$(menu_pixel $OUT/d-dbus-open.png)" != "$(menu_pixel $OUT/a-closed.png)"
+say "abs 900 300" 1; say "click" 2.5; rig_shot "$OUT/e-outside.png"
+check "a click outside closes it" test "$(menu_pixel $OUT/e-outside.png)" = "$(menu_pixel $OUT/a-closed.png)"
+toggle; toggle; rig_shot "$OUT/f-toggled.png"
+check "toggleStartMenu twice leaves it closed" test "$(menu_pixel $OUT/f-toggled.png)" = "$(menu_pixel $OUT/a-closed.png)"
+
+echo "using the menu:"
+toggle
+say "abs 33 810" 1; say "click" 2.5; rig_shot "$OUT/g-power.png"
+check "the power button opens its list" test "$(pixel $OUT/g-power.png 100 700)" != "$(pixel $OUT/d-dbus-open.png 100 700)"
+check "the menu program survived" pgrep -x winbar-wl
+say "abs 900 300" 1; say "click" 2.5
+toggle
+rig_shot "$OUT/g2-list.png"
+say "abs 150 255" 1; say "click" 4; rig_shot "$OUT/h-app.png"
+check "clicking an app entry starts that app" test -e "$OUT/launched"
+check "the menu closed after starting the app" test "$(menu_pixel $OUT/h-app.png)" = "$(menu_pixel $OUT/a-closed.png)"
+
+echo "without the menu program:"
+pkill -x winbar-wl; sleep 2
+check "the menu program is gone" test -z "$(pgrep -x winbar-wl)"
+say "abs 30 870" 1; say "click" 3; rig_shot "$OUT/i-fallback.png"
+check "the start button falls back to the plain launcher" pgrep -f "^sleep 4321$"
+pkill -f "^sleep 4321$"; sleep 1
+
+finish
+pkill -x winbar-wl; pkill -f '^sleep 4321$'; pkill -f /usr/lib/kwin-smechdesktop; pkill -x sway; pkill -x smechbar; pkill -x mako; pkill -x swayidle
+pkill -f xdg-document-portal; pkill -x vptr; true

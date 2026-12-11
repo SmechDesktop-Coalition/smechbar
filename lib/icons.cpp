@@ -537,6 +537,30 @@ void check_cache_file() {
     std::string icon_cache_path(home_directory);
     icon_cache_path += "/.cache/winbar_icon_cache/icon.cache";
     
+#ifdef WINBAR_WAYLAND
+    // The Wayland engine has one connection and one event loop, so there is no second window with a warning while the
+    // cache is built (the X11 build opens one): build it here, once, then load it.
+    {
+        struct stat wl_stat{};
+        bool wl_current = false;
+        if (stat(icon_cache_path.c_str(), &wl_stat) == 0) {
+            if (FILE *fp = fopen(icon_cache_path.data(), "rb")) {
+                char buf[1024] = {};
+                fread(buf, 1, 10, fp);
+                wl_current = atoi(buf) == cache_version;
+                fclose(fp);
+            }
+        }
+        if (!wl_current) { // one connection, no warning window
+            generate_data();
+            save_data();
+        }
+        load_data();
+        last_time_cached_checked = get_current_time_in_ms();
+        return;
+    }
+#endif
+    
     struct stat cache_stat{};
     if (stat(icon_cache_path.c_str(), &cache_stat) == 0) { // exists
         bool cache_version_on_disk_acceptable = true;

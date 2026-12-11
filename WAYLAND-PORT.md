@@ -48,10 +48,13 @@ stay. Windows become Wayland surfaces:
 | 5 | Remove or port the GLX path | not started |
 | 6 | Packaging, session autostart, tests in a nested KWin | milestone-1 packaging drafted |
 
-## Scope decision (2026-12-11): start menu and settings only, no search
+## Scope decision (2026-12-11): start menu only, no search, no settings port
 
-The next Winbar parts to run on Wayland are the **start menu** (`src/app_menu.cpp`, 3,031 lines) and the **settings
-menu** (`src/settings_menu.cpp`, 3,582 lines). **Search (`src/search_menu.cpp`) is out of scope** and is not ported.
+The next Winbar part to run on Wayland is the **start menu** (`src/app_menu.cpp`, 3,031 lines). **Search
+(`src/search_menu.cpp`) is out of scope** and is not ported. **Winbar's settings menu is not ported either** (decided
+the same day): it configures Winbar's own X11 bar, so SmechDesktop gets a new settings app instead (Qt 6 and
+Kirigami, designed in `docs/SETTINGS.md` of the smechdesktop repository). `src/settings_menu.cpp` already compiles for
+Wayland (the seam step) and stays that way so an upstream build keeps it, but nothing here will run it.
 Date, Wi-Fi, Bluetooth, volume, plugins, ChatGPT and the other popups stay as they are (SmechBar's native front end
 already shows its own indicators).
 
@@ -68,8 +71,8 @@ the plan.
 | 1 | Wayland engine skeleton `lib/application_wl.cpp`: connection, event loop joined to Winbar's timers and pollers, a layer-shell surface, a cairo image surface on `wl_shm` (allocated per frame), pointer and keyboard input translated to Winbar's events | a test window draws a `Container` tree and reacts to the pointer and keys in the nested KWin |
 | 2 | Widen the seam in `lib/platform.h`: popup placement by absolute coordinates, grabs and outside-click close, cursor, screen size and scale, clipboard (the parts the two menus use) | the X11 build still passes; the Wayland build provides each call |
 | 3 | Start menu: replace its 23 X11 calls, cut the search hooks (typing no longer opens search; no search-field positioning), make the start button open it | the menu opens from the bar, lists applications, launches one |
-| 4 | Settings: replace its 4 X11 calls, remove the Search tab and the Search Field option, make the settings file not write search entries | the settings window opens, a change is saved and read back |
-| 5 | UI tests in the nested KWin for steps 3 and 4 (as `wayland/tests/ui-*.sh`) | the suites pass on a clean rig |
+| 4 | ~~Settings port~~ dropped: replaced by the new SmechDesktop settings app (see above); only the compile-only seam work on `settings_menu.cpp` stays | none here |
+| 5 | UI tests in the nested KWin for step 3 (as `wayland/tests/ui-*.sh`) | the suites pass on a clean rig |
 
 ### Open questions for this scope
 

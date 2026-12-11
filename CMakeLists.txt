@@ -6,6 +6,16 @@ set(CMAKE_CXX_STANDARD 17) ## or 14 !!
 set(CMAKE_CXX_EXTENSIONS OFF) ## on g++ this ensures: -std=c++11 and not -std=gnu++11
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# Only the Wayland start menu (winbar-wl), without the X11 program and its libraries: what the smechbar-startmenu package builds.
+option(WINBAR_WAYLAND_ONLY "Build only winbar-wl, the Wayland start menu (no X11 libraries needed)" OFF)
+if (WINBAR_WAYLAND_ONLY)
+    set(WINBAR_WAYLAND ON)
+    find_package(Threads)
+    include_directories(lib)
+    include(lib/wayland.cmake)
+    return()
+endif ()
+
 find_package(Threads)
 link_libraries(${CMAKE_THREAD_LIBS_INIT})
 

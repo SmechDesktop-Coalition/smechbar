@@ -10,7 +10,8 @@
 #   wayland/tests/ui-startmenu.sh
 #
 # Needs: smechbar and smechdesktop-generic installed, winbar-wl in the PATH of the session (/usr/bin or /usr/local/bin),
-# fonts-inter and fonts-material-design-icons-iconfont, plus what harness.sh needs.
+# fonts-inter and fonts-material-design-icons-iconfont, vkbd (wayland/tests, `make tests`) for the Meta key checks, plus what
+# harness.sh needs.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export OUT=${OUT:-/tmp/startmenu-ui}
 # shellcheck disable=SC1091
@@ -31,6 +32,7 @@ trap 'rm -f "$APPDIR/zz-startmenu-test.desktop"' EXIT
 # The plain launcher is replaced by a marker program: fuzzel itself aborts in this headless rig (cairo size error), which
 # says nothing about the fallback logic under test.  smechdesktop-launcher runs SMECHDESKTOP_LAUNCHER when it is set.
 export SMECHDESKTOP_LAUNCHER='sleep 4321'
+export RIG_KEYBOARD=1             # a persistent virtual keyboard for the Meta key checks (vkbd, built by `make tests`)
 export WINBAR_MENU_HEIGHT=600      # the card is as tall as its apps; a fixed height keeps the pointer coordinates valid
 rig_up 700
 . "$OUT/env"
@@ -46,7 +48,6 @@ menu_pixel() { pixel "$1" 240 520; }
 
 for _ in $(seq 1 90); do name_owned && break; sleep 1; done
 check "the session started the menu program (it owns org.smechdesktop.Winbar)" name_owned
-check "the Meta key is bound to the menu's D-Bus call" grep -q '^Meta=org.smechdesktop.Winbar,/Winbar,org.smechdesktop.Winbar,toggleStartMenu' /usr/share/smechdesktop/xdg/kwinrc
 rig_shot "$OUT/a-closed.png"
 
 echo "start button:"
@@ -64,6 +65,14 @@ say "abs 900 300" 1; say "click" 2.5; rig_shot "$OUT/e-outside.png"
 check "a click outside closes it" test "$(menu_pixel $OUT/e-outside.png)" = "$(menu_pixel $OUT/a-closed.png)"
 toggle; toggle; rig_shot "$OUT/f-toggled.png"
 check "toggleStartMenu twice leaves it closed" test "$(menu_pixel $OUT/f-toggled.png)" = "$(menu_pixel $OUT/a-closed.png)"
+
+echo "Meta key (a real key press from a virtual keyboard on the host display):"
+meta() { key "tap meta" 2.5; }
+say "abs 900 300" 1; say "click" 1            # gives the nested session's window the keyboard focus
+meta; rig_shot "$OUT/m1-meta-open.png"
+check "pressing Meta opens the start menu" test "$(menu_pixel $OUT/m1-meta-open.png)" != "$(menu_pixel $OUT/a-closed.png)"
+meta; rig_shot "$OUT/m2-meta-closed.png"
+check "pressing Meta again closes it" test "$(menu_pixel $OUT/m2-meta-closed.png)" = "$(menu_pixel $OUT/a-closed.png)"
 
 echo "using the menu:"
 toggle

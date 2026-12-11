@@ -135,7 +135,7 @@ no files of upstream Winbar's `winbar.zip` (its Segoe fonts are altered Microsof
 How it fits together:
 
 - `winbar-wl` owns the D-Bus name `org.smechdesktop.Winbar` (object `/Winbar`). `toggleStartMenu`, `showStartMenu` and
-  `hideStartMenu` open and close the menu. KWin's Meta-key shortcut and the start button of SmechBar call `toggleStartMenu`; when
+  `hideStartMenu` open and close the menu. The Meta key (alone) and the start button of SmechBar open it; when
   nobody answers, SmechBar runs the plain launcher (`smechdesktop-launcher`) instead. The program emits `StartMenuVisible(b)` so
   SmechBar can light its start tile while the menu is open.
 - `lib/application_wl.cpp` is the Wayland engine. The code that does not touch the display server (timers, animations, container
@@ -163,7 +163,7 @@ How it fits together:
 - The GL path is not used (no GL context exists); `container.cpp` skips the shader setup in the Wayland build. The icon cache is built
   once at start without the second window the X11 build shows.
 
-Tests: `wayland/tests/ui-startmenu.sh` (16 checks: autostart by the session, start button, lit tile, D-Bus call, outside click, action
+Tests: `wayland/tests/ui-startmenu.sh` (17 checks: autostart by the session, start button, lit tile, D-Bus call, the Meta key as a real key press, outside click, action
 button hover, starting an app, the settings button, fallback launcher) and `ui-pins.sh` run in the nested-session rig.
 
 Not done, and why:
@@ -173,3 +173,16 @@ Not done, and why:
   with `lrc`, `licensecheck`, `cme` and `lintian`.
 - Blur could not be tested: the rig composites in software and KWin's blur effect needs OpenGL.
 - Search, the other Winbar popups, hover-to-open, HiDPI (the buffer scale is 1) and the slide-in animation are not ported.
+
+### The Meta key
+
+Pressing Meta on its own opens and closes the menu. KWin 6 does not read `[ModifierOnlyShortcuts]` from `kwinrc`, and the shortcut
+daemon inside KWin does not read the `[services]` entries of a system-wide `kglobalshortcutsrc` (found by testing: the Meta+Space
+launcher key listed there never fired either). So `winbar-wl` registers the shortcut itself over D-Bus when it starts, the way KDE
+applications do: `org.kde.KGlobalAccel.doRegister` and `setShortcut` with the modifier-only sequence Qt::META, then it listens for the
+`globalShortcutPressed` signal of its component (`smechdesktop_startmenu`). KGlobalAccel stores the assignment in the user's
+`kglobalshortcutsrc`. When `winbar-wl` is not running, Meta does nothing; the start button still falls back to the plain launcher.
+
+The UI test sends real key presses through `wayland/tests/vkbd`, a persistent virtual keyboard with a US keymap and real Linux key
+codes (`RIG_KEYBOARD=1`, then `key "tap meta"`). `wtype` does not work for this: it builds its own keymap with made-up key codes,
+which the nested KWin reads with its own keymap.

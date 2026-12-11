@@ -28,6 +28,10 @@ rig_up() {
     local host
     host=$(ls "$rt" | grep -E '^wayland-[0-9]+$' | head -1)
     export WAYLAND_DISPLAY=$host SMECHDESKTOP_KWIN_ARGS="--width 1280 --height 720"
+    # a command to run once the host display exists and before the session starts (e.g. a persistent virtual keyboard,
+    # so the nested session sees a keyboard from its first moment)
+    if [ -n "${RIG_AFTER_SWAY:-}" ]; then eval "$RIG_AFTER_SWAY"; sleep 1; fi
+    if [ -n "${RIG_KEYBOARD:-}" ]; then kbd_start; fi
     eval "$(dbus-launch --sh-syntax)"
     cat > "$OUT/env" <<ENV
 export XDG_RUNTIME_DIR=$rt
@@ -38,6 +42,15 @@ ENV
     sleep 15
 }
 rig_shot() { . "$OUT/env"; WAYLAND_DISPLAY=$HOSTDISPLAY grim "$1"; }
+# A persistent virtual keyboard (US keymap, real key codes) on the host display, started before the nested session so that the
+# session sees a keyboard from its first moment: set RIG_KEYBOARD=1 before rig_up, then key "tap esc" / key "combo meta space".
+kbd_start() {
+    rm -f "$OUT/vk.fifo"; mkfifo "$OUT/vk.fifo"
+    WAYLAND_DISPLAY=$host setsid "$HERE/vkbd" "$OUT/vk.fifo" > "$OUT/vkbd.log" 2>&1 &
+    exec 4<>"$OUT/vk.fifo"
+    sleep 1
+}
+key() { echo "$1" >&4; sleep "${2:-1.5}"; }         # one keyboard command (see vkbd.c), then wait
 pointer_up() {
     . "$OUT/env"
     rm -f "$OUT/vp.fifo"; mkfifo "$OUT/vp.fifo"

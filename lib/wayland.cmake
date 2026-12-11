@@ -55,3 +55,5 @@ target_compile_definitions(winbar-wl PRIVATE WINBAR_WAYLAND=1)
 target_include_directories(winbar-wl PRIVATE ${CMAKE_SOURCE_DIR}/lib ${CMAKE_SOURCE_DIR}/src ${WL_GEN_DIR} ${WL_INCLUDES})
 target_compile_options(winbar-wl PRIVATE ${WL_CFLAGS})
 target_link_libraries(winbar-wl PRIVATE ${CMAKE_THREAD_LIBS_INIT} glm::glm ${WL_LIBS})
+
+install(TARGETS winbar-wl RUNTIME DESTINATION bin)

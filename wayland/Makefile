@@ -13,7 +13,7 @@ gen:
 	  wayland-scanner private-code protocols/$$p.xml gen/$$p-protocol.c; done
 smechbar-wl: smechbar-wl.c gen
 	$(CC) $(CFLAGS) -pthread -Igen -o $@ smechbar-wl.c gen/*.c $$(pkg-config --cflags --libs $(PKGS)) -lm
-tests: tests/vptr tests/sni-test-item
+tests: tests/vptr tests/sni-test-item tests/vkbd
 tests/sni-test-item: tests/sni-test-item.c
 	$(CC) $(CFLAGS) -o $@ $< $$(pkg-config --cflags --libs gio-2.0)
 # The virtual-pointer helper needs the wlr-virtual-pointer-unstable-v1 protocol file, which is not shipped here: point
@@ -24,10 +24,16 @@ tests/vptr: tests/vptr.c
 	wayland-scanner client-header $(WLR_VPTR_XML) gen/wlr-virtual-pointer-unstable-v1-client.h
 	wayland-scanner private-code $(WLR_VPTR_XML) gen/wlr-virtual-pointer-unstable-v1-protocol.c
 	$(CC) $(CFLAGS) -Igen -o $@ tests/vptr.c gen/wlr-virtual-pointer-unstable-v1-protocol.c $$(pkg-config --cflags --libs wayland-client)
+# A persistent virtual keyboard (US keymap, real key codes) for the Meta key checks; its protocol description is in tests/.
+tests/vkbd: tests/vkbd.c tests/vkbd-protocol.xml
+	mkdir -p gen
+	wayland-scanner client-header tests/vkbd-protocol.xml gen/vkbd-protocol-client.h
+	wayland-scanner private-code tests/vkbd-protocol.xml gen/vkbd-protocol.c
+	$(CC) $(CFLAGS) -Igen -o $@ tests/vkbd.c gen/vkbd-protocol.c $$(pkg-config --cflags --libs wayland-client xkbcommon)
 install: smechbar-wl
 	install -D -m755 smechbar-wl $(DESTDIR)/usr/bin/smechbar
 	install -D -m644 data/smechbar.desktop $(DESTDIR)/usr/share/applications/smechbar.desktop
 	install -D -m644 man/smechbar.1 $(DESTDIR)/usr/share/man/man1/smechbar.1
 clean:
-	rm -rf gen smechbar-wl tests/vptr tests/sni-test-item
+	rm -rf gen smechbar-wl tests/vptr tests/sni-test-item tests/vkbd
 .PHONY: all gen tests install clean

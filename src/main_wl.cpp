@@ -38,7 +38,74 @@ static void toggle_start_menu() {
     start_app_menu(false);
 }
 
+// ---- the Meta key: a global shortcut registered with KWin's KGlobalAccel service over D-Bus ----
+// (KWin 6 has no [ModifierOnlyShortcuts] and the daemon does not read system-wide shortcut defaults, so the program that
+// owns the menu asks for the shortcut itself, as KDE applications do.)  Meta alone is the "modifier only" sequence
+// Qt::META (0x10000000).  KGlobalAccel keeps the choice in the user's kglobalshortcutsrc, so it can be changed there.
+static const char *kShortcutComponent = "smechdesktop_startmenu";
+static bool shortcut_registered = false;
+
+static bool kglobalaccel_call(const char *method, bool with_keys, int key, unsigned flags) {
+    DBusMessage *message = dbus_message_new_method_call("org.kde.kglobalaccel", "/kglobalaccel", "org.kde.KGlobalAccel", method);
+    if (!message)
+        return false;
+    const char *id[4] = {kShortcutComponent, "toggle", "SmechDesktop start menu", "Open or close the start menu"};
+    DBusMessageIter it, ids, keys;
+    dbus_message_iter_init_append(message, &it);
+    dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "s", &ids);
+    for (const char *s: id)
+        dbus_message_iter_append_basic(&ids, DBUS_TYPE_STRING, &s);
+    dbus_message_iter_close_container(&it, &ids);
+    if (with_keys) {
+        dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "i", &keys);
+        dbus_int32_t k = key;
+        dbus_message_iter_append_basic(&keys, DBUS_TYPE_INT32, &k);
+        dbus_message_iter_close_container(&it, &keys);
+        dbus_uint32_t f = flags;
+        dbus_message_iter_append_basic(&it, DBUS_TYPE_UINT32, &f);
+    }
+    DBusError error;
+    dbus_error_init(&error);
+    DBusMessage *reply = dbus_connection_send_with_reply_and_block(bus, message, 3000, &error);
+    dbus_message_unref(message);
+    bool ok = reply != nullptr;
+    if (!ok)
+        fprintf(stderr, "winbar-wl: KGlobalAccel %s failed: %s\n", method, error.message ? error.message : "?");
+    if (reply)
+        dbus_message_unref(reply);
+    dbus_error_free(&error);
+    return ok;
+}
+
+static void register_meta_shortcut(App *, AppClient *, Timeout *timeout, void *) {
+    const int META_ALONE = 0x10000000;                      // Qt::META: the Meta key pressed and released on its own
+    const unsigned SET_PRESENT = 2, IS_DEFAULT = 8;         // KGlobalAccel::SetShortcutFlag
+    if (kglobalaccel_call("doRegister", false, 0, 0) &&
+        kglobalaccel_call("setShortcut", true, META_ALONE, IS_DEFAULT) &&
+        kglobalaccel_call("setShortcut", true, META_ALONE, SET_PRESENT)) {
+        shortcut_registered = true;
+        DBusError error;
+        dbus_error_init(&error);
+        dbus_bus_add_match(bus, "type='signal',interface='org.kde.kglobalaccel.Component',member='globalShortcutPressed'", &error);
+        dbus_error_free(&error);
+        return;
+    }
+    // KWin may not be up yet: try again a few times
+    static int attempts = 0;
+    if (++attempts < 10)
+        timeout->keep_running = true;
+}
+
 static DBusHandlerResult bus_filter(DBusConnection *connection, DBusMessage *message, void *) {
+    if (dbus_message_get_type(message) == DBUS_MESSAGE_TYPE_SIGNAL &&
+        dbus_message_has_interface(message, "org.kde.kglobalaccel.Component") &&
+        dbus_message_has_member(message, "globalShortcutPressed")) {
+        const char *component = nullptr;
+        if (dbus_message_get_args(message, nullptr, DBUS_TYPE_STRING, &component, DBUS_TYPE_INVALID) && component &&
+            !strcmp(component, kShortcutComponent))
+            toggle_start_menu();
+        return DBUS_HANDLER_RESULT_HANDLED;
+    }
     if (dbus_message_get_type(message) != DBUS_MESSAGE_TYPE_METHOD_CALL)
         return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     if (!dbus_message_has_interface(message, "org.smechdesktop.Winbar"))
@@ -107,6 +174,7 @@ static bool bus_start() {
         return false;
     }
     poll_descriptor(app, fd, POLLIN, bus_wakeup, nullptr, "session bus");
+    app_timeout_create(app, client_by_name(app, "taskbar"), 1500, register_meta_shortcut, nullptr, "register the Meta shortcut");
     return true;
 }
 

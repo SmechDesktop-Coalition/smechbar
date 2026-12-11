@@ -27,6 +27,7 @@ tests/vptr: tests/vptr.c
 install: smechbar-wl
 	install -D -m755 smechbar-wl $(DESTDIR)/usr/bin/smechbar
 	install -D -m644 data/smechbar.desktop $(DESTDIR)/usr/share/applications/smechbar.desktop
+	install -D -m644 man/smechbar.1 $(DESTDIR)/usr/share/man/man1/smechbar.1
 clean:
 	rm -rf gen smechbar-wl tests/vptr tests/sni-test-item
 .PHONY: all gen tests install clean

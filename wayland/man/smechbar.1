@@ -1,0 +1,73 @@
+.\" SPDX-License-Identifier: GPL-3.0-or-later
+.\" SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
+.TH SMECHBAR 1 "December 2026" "smechbar 0.2.0" "SmechDesktop"
+.SH NAME
+smechbar \- Wayland taskbar for SmechDesktop
+.SH SYNOPSIS
+.B smechbar
+.SH DESCRIPTION
+.B smechbar
+is the Wayland front end of a fork of Winbar.
+It docks at the bottom of the screen with wlr-layer-shell and, on KWin, reads the window list through
+.IR org_kde_plasma_window_management .
+It shows pinned apps (all windows of an app under one icon, with a right-click menu), a start button that runs the
+launcher, a system tray for apps (StatusNotifierItem, with the apps' own menus), network, volume, battery and
+Bluetooth indicators, a notification panel for mako, and a clock with a calendar.
+.PP
+It takes no command-line arguments.
+It is started by the SmechDesktop session and needs a compositor that offers wlr-layer-shell.
+.SH CONFIGURATION
+Settings are read from
+.I $XDG_CONFIG_HOME/smechbar/smechbar.conf
+(default
+.IR ~/.config/smechbar/smechbar.conf ).
+The file has one
+.I key=value
+per line.
+.TP
+.B pinned
+Comma-separated pinned apps, for example
+.IR applications:org.kde.dolphin.desktop,preferred://browser .
+The value
+.B none
+turns pins off.
+By default the four apps KDE Plasma 6.6 pins are used; apps that are not installed are skipped.
+Pinning or unpinning from the right-click menu rewrites this key.
+.TP
+.B labels
+.B true
+shows text labels next to the task icons.
+.TP
+.B network_command
+Command run when the network indicator is clicked.
+.TP
+.B week_starts_sunday
+.B true
+starts the calendar weeks on Sunday.
+.SH ENVIRONMENT
+.TP
+.B SMECHBAR_PINNED
+Overrides the
+.B pinned
+setting.
+.TP
+.B SMECHBAR_LABELS
+Overrides the
+.B labels
+setting.
+.TP
+.B SMECHBAR_DEBUG
+If set, prints diagnostic messages to standard error.
+.PP
+.B SMECHBAR_FAKE_*
+variables are test hooks used by the UI tests and are not meant for normal use.
+.SH FILES
+.TP
+.I ~/.config/smechbar/smechbar.conf
+User settings.
+.SH SEE ALSO
+.BR smechdesktop-session (1),
+.BR kwin_wayland (1)
+.SH AUTHORS
+Smech <smech@smech.xyz>.
+Based on Winbar by jmanc3.

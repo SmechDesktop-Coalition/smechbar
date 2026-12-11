@@ -2,6 +2,8 @@
 Type=Application
 Name=SmechBar
 Comment=SmechDesktop taskbar (Wayland front end of the Winbar fork)
+Icon=user-desktop
+Keywords=taskbar;panel;dock;tray;
 Exec=/usr/bin/smechbar
 TryExec=/usr/bin/smechbar
 OnlyShowIn=SmechDesktop;

@@ -117,6 +117,9 @@ static struct color brand(const char *key, const char *def, struct color fallbac
     return parse_hex(out[0] ? out : def, fallback);
 }
 
+// Copy a string into a fixed array, cutting it to fit (the arrays are sized for real names; anything longer is junk).
+#define COPY(dst, src) snprintf((dst), sizeof(dst), "%.*s", (int)sizeof(dst) - 1, (src))
+
 // ~/.config/smechbar/smechbar.conf: key=value lines (labels=true, network_command=..., week_starts_sunday=true)
 static char *conf_get(const char *key) {
     static char val[256];
@@ -355,10 +358,10 @@ static bool load_desktop(const char *id, struct pin *p) {
             line[strcspn(line, "\r\n")] = 0;
             if (line[0] == '[') { in_entry = !strcmp(line, "[Desktop Entry]"); continue; }
             if (!in_entry) continue;
-            if (!strncmp(line, "Name=", 5)) snprintf(p->name, sizeof p->name, "%s", line + 5);
-            else if (!strncmp(line, "Icon=", 5)) snprintf(p->icon_name, sizeof p->icon_name, "%s", line + 5);
-            else if (!strncmp(line, "Exec=", 5)) snprintf(p->exec, sizeof p->exec, "%s", line + 5);
-            else if (!strncmp(line, "StartupWMClass=", 15)) snprintf(p->wmclass, sizeof p->wmclass, "%s", line + 15);
+            if (!strncmp(line, "Name=", 5)) COPY(p->name, line + 5);
+            else if (!strncmp(line, "Icon=", 5)) COPY(p->icon_name, line + 5);
+            else if (!strncmp(line, "Exec=", 5)) COPY(p->exec, line + 5);
+            else if (!strncmp(line, "StartupWMClass=", 15)) COPY(p->wmclass, line + 15);
             else if (!strcmp(line, "Hidden=true")) hidden = true;
         }
         fclose(f);
@@ -555,7 +558,7 @@ static void net_poll(void) {
             if (e->d_name[0] == '.' || !strcmp(e->d_name, "lo")) continue;
             struct nif *n = &nifs[nnifs];
             memset(n, 0, sizeof *n);
-            snprintf(n->name, sizeof n->name, "%s", e->d_name);
+            COPY(n->name, e->d_name);
             n->kind = classify(n->name);
             if (n->kind == NK_OTHER) continue;
             char st[32];
@@ -632,10 +635,10 @@ static int notif_parse(const char *cmd, bool active, struct notif *out, int n, i
                 cur->active = active;
                 c++;
                 while (*c == ' ') c++;
-                snprintf(cur->summary, sizeof cur->summary, "%s", c);
+                COPY(cur->summary, c);
             } else cur = NULL;
         } else if (cur && !strncmp(line, "  App name: ", 12)) {
-            snprintf(cur->app, sizeof cur->app, "%s", line + 12);
+            COPY(cur->app, line + 12);
         }
     }
     pclose(f);
@@ -875,7 +878,7 @@ static void bat_poll(void) {
         struct dirent *e;
         while (d && (e = readdir(d))) {
             if (e->d_name[0] == '.') continue;
-            char base[256], p[320], v[64];
+            char base[300], p[340], v[64];
             snprintf(base, sizeof base, "/sys/class/power_supply/%s", e->d_name);
             snprintf(p, sizeof p, "%s/type", base); read_line(p, v, sizeof v);
             if (!strcmp(v, "Mains") || !strncmp(v, "USB", 3)) {           // wall adapter or USB-C power
@@ -1978,14 +1981,14 @@ static void draw_network(cairo_t *cr) {
         set(cr, n->up ? (struct color){0.35, 0.78, 0.5} : (struct color){0.55, 0.55, 0.55}, 1);
         cairo_arc(cr, 32, y + 17, 4.5, 0, 2 * M_PI);
         cairo_fill(cr);
-        char head[128];
+        char head[512];
         if (n->kind == NK_WIFI && n->ssid[0]) snprintf(head, sizeof head, "%s  -  %s", kind_name(n->kind), n->ssid);
-        else snprintf(head, sizeof head, "%s  -  %s", kind_name(n->kind), n->name);
+        else snprintf(head, sizeof head, "%s  -  %.100s", kind_name(n->kind), n->name);
         text(cr, head, 46, y + 17, NET_W - 100, c_text, "Sans Bold 10", LEFT);
-        char sub[128];
-        if (!n->up) snprintf(sub, sizeof sub, "Not connected (%s)", n->name);
+        char sub[512];
+        if (!n->up) snprintf(sub, sizeof sub, "Not connected (%.100s)", n->name);
         else if (n->kind == NK_WIFI) snprintf(sub, sizeof sub, "%s  -  signal %d/4%s%s", n->addr[0] ? n->addr : "no address", n->bars, n->is_default ? "  -  default route" : "", "");
-        else snprintf(sub, sizeof sub, "%s  (%s)%s", n->addr[0] ? n->addr : "no address", n->name, n->is_default ? "  -  default route" : "");
+        else snprintf(sub, sizeof sub, "%s  (%.100s)%s", n->addr[0] ? n->addr : "no address", n->name, n->is_default ? "  -  default route" : "");
         struct color dim = {c_text.r * 0.7 + c_bg.r * 0.3, c_text.g * 0.7 + c_bg.g * 0.3, c_text.b * 0.7 + c_bg.b * 0.3};
         text(cr, sub, 46, y + 37, NET_W - 70, dim, "Sans 9", LEFT);
     }
@@ -2005,7 +2008,7 @@ static void draw_volume(cairo_t *cr) {
     rrect(cr, VOL_W - 112, 14, 96, 28, 6);
     cairo_fill(cr);
     text(cr, vol_muted ? "Unmute" : "Mute", VOL_W - 112, 28, 96, c_text, "Sans 10", CENTER);
-    char pct[8];
+    char pct[16];
     snprintf(pct, sizeof pct, "%d%%", vol_pct < 0 ? 0 : vol_pct);
     text(cr, vol_muted ? "Muted" : pct, 20, 62, 120, vol_muted ? dimmed() : c_text, "Sans Bold 11", LEFT);
     double tx = 24, tw = VOL_W - 48, ty = 96;

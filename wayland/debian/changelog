@@ -13,6 +13,8 @@ smechbar (0.2.0) resolute; urgency=medium
     do-not-disturb, clock with a calendar popup, show-desktop sliver.
   * The start button is lit only while pressed or while its launcher is open.
   * Tests that drive the bar in a nested KWin (tests/ui-*.sh).
+  * Manual page, desktop entry with icon and keywords, and no more
+    string-truncation compiler warnings (long names are cut to fit).
 
  -- Smech <smech@smech.xyz>  Wed, 09 Dec 2026 11:00:00 +0200
 

@@ -43,6 +43,7 @@ set(WL_SRC_SOURCES
         ${CMAKE_SOURCE_DIR}/src/config.cpp
         ${CMAKE_SOURCE_DIR}/src/globals.cpp
         ${CMAKE_SOURCE_DIR}/src/wl_support.cpp
+        ${CMAKE_SOURCE_DIR}/src/start_menu_wl.cpp
         ${CMAKE_SOURCE_DIR}/src/main_wl.cpp)
 set(WL_ENGINE ${CMAKE_SOURCE_DIR}/lib/application_wl.cpp)
 if (NOT EXISTS ${WL_ENGINE})

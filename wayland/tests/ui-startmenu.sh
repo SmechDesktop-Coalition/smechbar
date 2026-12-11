@@ -10,13 +10,12 @@
 #   wayland/tests/ui-startmenu.sh
 #
 # Needs: smechbar and smechdesktop-generic installed, winbar-wl in the PATH of the session (/usr/bin or /usr/local/bin),
-# /usr/share/winbar with the resources of Winbar, plus what harness.sh needs.
+# fonts-inter and fonts-material-design-icons-iconfont, plus what harness.sh needs.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export OUT=${OUT:-/tmp/startmenu-ui}
 # shellcheck disable=SC1091
 . "$HERE/harness.sh"
 command -v winbar-wl >/dev/null || { echo "skip: winbar-wl is not installed"; exit 0; }
-[ -d /usr/share/winbar ] || { echo "skip: /usr/share/winbar (Winbar's resources) is not installed"; exit 0; }
 rm -rf "$OUT"/*.png "$OUT"/*.log "$OUT/launched"
 # A fresh entry of its own: it is the newest app, so the menu lists it first under "Recently added" and the click lands on it.
 APPDIR=$HOME/.local/share/applications
@@ -32,6 +31,7 @@ trap 'rm -f "$APPDIR/zz-startmenu-test.desktop"' EXIT
 # The plain launcher is replaced by a marker program: fuzzel itself aborts in this headless rig (cairo size error), which
 # says nothing about the fallback logic under test.  smechdesktop-launcher runs SMECHDESKTOP_LAUNCHER when it is set.
 export SMECHDESKTOP_LAUNCHER='sleep 4321'
+export WINBAR_MENU_HEIGHT=600      # the card is as tall as its apps; a fixed height keeps the pointer coordinates valid
 rig_up 700
 . "$OUT/env"
 pointer_up
@@ -42,7 +42,7 @@ name_owned() {
 }
 toggle() { dbus-send --session --type=method_call --dest=org.smechdesktop.Winbar /Winbar org.smechdesktop.Winbar.toggleStartMenu; sleep 2.5; }
 # a pixel inside the menu panel: differs from the bare desktop when the menu is open
-menu_pixel() { pixel "$1" 170 600; }
+menu_pixel() { pixel "$1" 240 520; }
 
 for _ in $(seq 1 90); do name_owned && break; sleep 1; done
 check "the session started the menu program (it owns org.smechdesktop.Winbar)" name_owned
@@ -67,15 +67,21 @@ check "toggleStartMenu twice leaves it closed" test "$(menu_pixel $OUT/f-toggled
 
 echo "using the menu:"
 toggle
-say "abs 33 810" 1; say "click" 2.5; rig_shot "$OUT/g-power.png"
-check "the power button opens its list" test "$(pixel $OUT/g-power.png 100 700)" != "$(pixel $OUT/d-dbus-open.png 100 700)"
+rig_shot "$OUT/g0-plain.png"
+say "abs 446 267" 1.5; rig_shot "$OUT/g-power.png"          # hovering the shut-down button (clicking it would shut the machine down)
+check "hovering an action button highlights it" test "$(pixel $OUT/g-power.png 446 267)" != "$(pixel $OUT/g0-plain.png 446 267)"
 check "the menu program survived" pgrep -x winbar-wl
 say "abs 900 300" 1; say "click" 2.5
 toggle
 rig_shot "$OUT/g2-list.png"
-say "abs 150 255" 1; say "click" 4; rig_shot "$OUT/h-app.png"
+say "abs 71 365" 1; say "click" 4; rig_shot "$OUT/h-app.png"
 check "clicking an app entry starts that app" test -e "$OUT/launched"
 check "the menu closed after starting the app" test "$(menu_pixel $OUT/h-app.png)" = "$(menu_pixel $OUT/a-closed.png)"
+
+toggle
+say "abs 285 267" 1; say "click" 6
+check "the settings button starts the settings app" pgrep -f "^(/usr/bin/)?smechdesktop-settings"
+pkill -f "^(/usr/bin/)?smechdesktop-settings"; sleep 1
 
 echo "without the menu program:"
 pkill -x winbar-wl; sleep 2

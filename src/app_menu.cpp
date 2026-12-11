@@ -2918,7 +2918,12 @@ void load_all_desktop_files() {
     std::thread(paint_desktop_files).detach();
 }
 
+#ifdef WINBAR_WAYLAND
+// The Wayland build has its own menu (src/start_menu_wl.cpp); this one is kept for comparison (WINBAR_CLASSIC_MENU=1).
+void start_app_menu_classic(bool autoclose) {
+#else
 void start_app_menu(bool autoclose) {
+#endif
     left_locked = false;
     show_taskbar_for_start_menu();
     if (auto *c = client_by_name(app, "search_menu")) {

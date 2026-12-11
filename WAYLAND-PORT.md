@@ -121,8 +121,13 @@ to capture. Scripts live outside the repo for now (`sd-up.sh`, `sd-x.sh`).
 
 ## The start menu on Wayland (`winbar-wl`) — built 2026-12-11
 
-Winbar's own start menu (`src/app_menu.cpp`, unchanged except for the `#ifdef WINBAR_WAYLAND` places listed below) runs on
-Wayland as a separate background program. Build and run:
+The start menu runs on Wayland as a separate background program. Its design is new (`src/start_menu_wl.cpp`): a floating rounded
+card above the bar with a grid of app icons (recently added apps first, then all apps A to Z), a header with quick actions
+(settings, lock, sign out, restart, shut down) and the desktop's brand colors; arrow keys, Enter, Escape and the wheel work. It uses
+Winbar's engine and its list of apps. Winbar's original Windows-10-style menu (`src/app_menu.cpp`) is still compiled and can be
+opened for comparison with `WINBAR_CLASSIC_MENU=1`; it needs Segoe fonts that are not packaged, so it is a developer aid only.
+Fonts: Inter (`fonts-inter`) and Material Icons (`fonts-material-design-icons-iconfont`), both packaged by Debian, nothing bundled;
+no files of upstream Winbar's `winbar.zip` (its Segoe fonts are altered Microsoft fonts) are needed. Build and run:
 
     cmake -DWINBAR_WAYLAND=ON <source> && make winbar-wl     # needs glm, glew, pipewire, wayland, xkbcommon dev packages
     winbar-wl                                                # the session starts it (config/xdg/autostart in smechdesktop)
@@ -158,14 +163,11 @@ How it fits together:
 - The GL path is not used (no GL context exists); `container.cpp` skips the shader setup in the Wayland build. The icon cache is built
   once at start without the second window the X11 build shows.
 
-Tests: `wayland/tests/ui-startmenu.sh` (16 checks: autostart by the session, start button, lit tile, D-Bus call, outside click, power
-list, starting an app, fallback launcher) and `ui-pins.sh` run in the nested-session rig.
+Tests: `wayland/tests/ui-startmenu.sh` (16 checks: autostart by the session, start button, lit tile, D-Bus call, outside click, action
+button hover, starting an app, the settings button, fallback launcher) and `ui-pins.sh` run in the nested-session rig.
 
 Not done, and why:
 
-- **Fonts.** Upstream Winbar's default fonts, `Segoe UI Variable Mod` and `Segoe MDL2 Assets Mod`, are altered copies of Microsoft's
-  fonts and come in `winbar.zip`. They cannot be redistributed in a Debian or Ubuntu package, so the menu is not packaged yet: it
-  needs an open text font and an open icon font with a mapping of the glyph codes (`config->icons`, about 40 codes in `app_menu.cpp`).
 - **Packaging.** The `smechbar` Debian source package contains only `wayland/`; `winbar-wl` needs `lib/` and `src/` in it, a copyright
   file for the bundled third-party code (stb, hsluv, picomath, fts_fuzzy_match, INIReader) and the new build dependencies, all checked
   with `lrc`, `licensecheck`, `cme` and `lintian`.

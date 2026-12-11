@@ -120,27 +120,6 @@ static void load_in_fonts() {
     FcConfigBuildFonts(now);
 }
 
-// Winbar keeps its fonts, images, plugins and settings under ~/.config/winbar, copied from /usr/share/winbar.
-static bool copy_resources_from_system_to_user() {
-    const char *home = getenv("HOME");
-    if (!home)
-        return false;
-    std::string target = std::string(home) + "/.config/winbar/";
-    std::error_code ec;
-    std::filesystem::create_directories(target, ec);
-    const auto options = std::filesystem::copy_options::overwrite_existing | std::filesystem::copy_options::recursive;
-    for (const char *item: {"fonts", "resources", "plugins", "tofix.csv"}) {
-        std::filesystem::copy(std::string("/usr/share/winbar/") + item, target + item, options, ec);
-        if (ec)
-            fprintf(stderr, "winbar-wl: cannot copy /usr/share/winbar/%s: %s\n", item, ec.message().c_str());
-    }
-    if (!std::filesystem::exists(target + "winbar.cfg"))
-        std::filesystem::copy("/usr/share/winbar/winbar.cfg", target + "winbar.cfg", options, ec);
-    if (!std::filesystem::exists(target + "items_custom.ini"))
-        std::filesystem::copy("/usr/share/winbar/items_custom.ini", target + "items_custom.ini", options, ec);
-    return true;
-}
-
 int main(int argc, char *argv[]) {
     signal(SIGPIPE, SIG_IGN);
     app = app_new();
@@ -149,7 +128,6 @@ int main(int argc, char *argv[]) {
         return 1;
     }
     global = new globals;
-    copy_resources_from_system_to_user();
 
     dpi_setup(app);
     config->dpi = 1;
@@ -165,8 +143,8 @@ int main(int argc, char *argv[]) {
     if (const char *h = getenv("SMECHBAR_BAR_HEIGHT"))
         bar_height = std::max(0, atoi(h));
     config->taskbar_height = bar_height;
-    if (!winbar_settings->user_font.empty())
-        config->font = winbar_settings->user_font;
+    // the text font of the menu: the user's choice, else Inter (a packaged open font; upstream's default is a Microsoft font)
+    config->font = winbar_settings->user_font.empty() ? "Inter" : winbar_settings->user_font;
     load_in_fonts();
     set_icons_path_and_possibly_update(app);
 

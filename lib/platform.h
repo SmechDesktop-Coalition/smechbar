@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The platform seam: everything Winbar needs from the windowing system goes through this header, so the X11
 // engine and the Wayland engine are interchangeable.  Phase 2 of WAYLAND-PORT.md.  Rules for this file:

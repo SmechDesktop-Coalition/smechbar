@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
+// SPDX-FileCopyrightText: jmanc3 and the other contributors of Winbar (parts taken from Winbar's own files)
 // SPDX-License-Identifier: GPL-3.0-only
 // The Wayland engine of Winbar (target winbar-wl).  It replaces lib/application.cpp, the X11 engine, and implements the
 // same App / AppClient interface and the platform seam (lib/platform.h) on Wayland:

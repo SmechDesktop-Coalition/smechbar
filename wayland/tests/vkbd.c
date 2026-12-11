@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026 Smech
+// SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 //
 // Test helper (not shipped): a persistent virtual keyboard driven through a FIFO, with a standard US keymap and real Linux
 // key codes (so a compositor that reads key codes with its own keymap, like the nested KWin of the UI tests, sees the keys

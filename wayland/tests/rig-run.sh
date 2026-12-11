@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Smech
+# SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 # Run a command inside the test session (see harness.sh): rig-run.sh cmd args...
 OUT=${OUT:-/tmp/smechbar-ui}
 . "$OUT/env"

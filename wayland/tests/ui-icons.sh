@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Smech
+# SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 #
 # Tray icon layout: every icon's pixels are centered on its tile (within a pixel; Wi-Fi within two, its arcs hang
 # lower), and absent hardware (no battery, no Bluetooth) leaves no gap.  Uses the SMECHBAR_FAKE_* test hooks.

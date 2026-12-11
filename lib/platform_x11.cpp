@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
+// SPDX-FileCopyrightText: jmanc3 and the other contributors of Winbar (parts taken from Winbar's own files)
 // SPDX-License-Identifier: GPL-3.0-only
 // X11 implementation of the platform seam (lib/platform.h).  Behavior is identical to the code it replaced.
 #include "platform.h"

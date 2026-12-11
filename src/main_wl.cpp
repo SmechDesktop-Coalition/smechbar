@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
+// SPDX-FileCopyrightText: jmanc3 and the other contributors of Winbar (parts taken from Winbar's own files)
 // SPDX-License-Identifier: GPL-3.0-only
 // winbar-wl: Winbar's start menu on Wayland.  It runs as a background program (started by the SmechDesktop session), owns
 // the D-Bus name org.smechdesktop.Winbar and opens or closes the start menu when it receives toggleStartMenu: the

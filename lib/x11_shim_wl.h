@@ -1,3 +1,4 @@
+// SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Only used when WINBAR_WAYLAND is defined (the Wayland build).  Winbar's headers mention a few X11, xcb and GLX type
 // names; this file defines them as opaque or plain types, so the headers compile without any X11 development

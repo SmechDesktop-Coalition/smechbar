@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Smech
+# SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 #
 # Tray icons and menus: an app's tray icon (StatusNotifierItem) and its own menu, and the right-click menu of task
 # buttons (new window, pin, unpin) including the saved config.   usage: tests/ui-tray.sh   (see harness.sh)

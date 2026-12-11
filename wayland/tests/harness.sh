@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Smech
+# SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 #
 # UI test rig for SmechBar: a headless sway (the fake display) hosting a nested SmechDesktop KWin session.
 # Needs: sway, grim, ImageMagick, dbus-launch, smechdesktop-session with kwin_wayland, and the helpers built with

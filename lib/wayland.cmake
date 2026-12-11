@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The experimental Wayland engine: target winbar-wl (included from CMakeLists.txt).  Off by default; the X11 build is unchanged.
 #   cmake -DWINBAR_WAYLAND=ON ... && make winbar-wl

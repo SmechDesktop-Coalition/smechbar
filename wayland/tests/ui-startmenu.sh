@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Smech
+# SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 #
 # UI test for the start menu (winbar-wl, the Wayland port of Winbar's start menu) in the nested SmechDesktop session of
 # the harness: the session autostarts the menu, the start button of SmechBar and the D-Bus call behind the Meta key open

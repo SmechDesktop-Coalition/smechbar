@@ -19,7 +19,7 @@ Files: lib/application_wl.cpp
  lib/platform_x11.cpp
  src/main_wl.cpp
  src/wl_support.cpp
-Copyright: 2026 Smech
+Copyright: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
  jmanc3 and the other contributors of Winbar (these files contain code copied or moved from Winbar's lib/application.cpp and
  src/main.cpp)
 License: GPL-3
@@ -31,7 +31,7 @@ Files: lib/platform.h
  lib/x11_shim_wl.h
  src/start_menu_wl.cpp
  WAYLAND-PORT.md
-Copyright: 2026 Smech
+Copyright: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 License: GPL-3+
 
 Files: lib/INIReader.h
@@ -95,7 +95,7 @@ Copyright: 2008-2013 Kristian Høgsberg
 License: Expat
 
 Files: debian/*
-Copyright: 2026 Smech
+Copyright: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 License: GPL-3+
 
 License: GPL-3

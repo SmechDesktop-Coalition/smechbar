@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Smech
+# SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 #
 # Pinned apps, window grouping and the start button: pins start apps, all windows of a pinned app share one icon (a
 # list opens on click), and the start button is lit only while pressed or while its launcher is open.

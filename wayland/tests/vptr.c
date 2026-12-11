@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026 Smech
+// SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 //
 // Test helper (not shipped): a persistent wlr virtual pointer driven through a FIFO.
 // Commands, one per line:  abs X Y   |   click   |   mclick   |   rclick   |   down   |   up   |   quit

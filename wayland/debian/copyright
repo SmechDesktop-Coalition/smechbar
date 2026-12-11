@@ -6,7 +6,7 @@ Comment: SmechBar is a fork of jmanc3/winbar. Only the new Wayland front end
  source package.
 
 Files: *
-Copyright: 2026 Smech
+Copyright: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 License: GPL-3+
 
 Files: protocols/blur.xml
@@ -32,7 +32,7 @@ Copyright: 2008-2013 Kristian Høgsberg
 License: Expat
 
 Files: debian/*
-Copyright: 2026 Smech
+Copyright: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 License: GPL-3+
 
 License: GPL-3+

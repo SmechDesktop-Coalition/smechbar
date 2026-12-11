@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# SPDX-FileCopyrightText: 2026 Smech
+# SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 # Wayland front end of SmechBar.  Needs: libwayland-dev wayland-protocols libcairo2-dev libpango1.0-dev librsvg2-dev
 # libglib2.0-dev.  The generated protocol code is produced by `make gen`.  `make tests` builds the helpers the UI tests use.
 CC ?= gcc

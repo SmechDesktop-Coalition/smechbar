@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
+// SPDX-FileCopyrightText: jmanc3 and the other contributors of Winbar (parts taken from Winbar's own files)
 // SPDX-License-Identifier: GPL-3.0-only
 // Pieces of Winbar that the start menu (src/app_menu.cpp) calls but that belong to parts of Winbar the Wayland build does
 // not contain yet: the X11 taskbar, the search menu and the D-Bus services of the X11 build.  Each function here is the

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// SPDX-FileCopyrightText: 2026 Smech
+// SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz>
 //
 // The SmechDesktop start menu: a floating rounded card above the bar with a grid of app icons (recently added apps first,
 // then all apps A to Z) and a row of quick actions (settings, lock, sign out, restart, shut down).  It replaces the

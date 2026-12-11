@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- SPDX-FileCopyrightText: 2026 Smech -->
+<!-- SPDX-FileCopyrightText: 2026 Smech <andreiionutstefan.smech@gmail.com>, <smech@smech.xyz> -->
 <!-- The two interfaces of the virtual keyboard protocol that the test helper vkbd needs, written for it: the names, versions,
      argument lists and opcode order are those the wlroots compositors (sway) implement. -->
 <protocol name="vkbd_protocol">

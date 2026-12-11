@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 // winbar-wl: Winbar's start menu on Wayland.  It runs as a background program (started by the SmechDesktop session), owns
 // the D-Bus name org.smechdesktop.Winbar and opens or closes the start menu when it receives toggleStartMenu: the
 // Meta key (KWin's [ModifierOnlyShortcuts]) and the start button of SmechBar send that call.
@@ -41,7 +41,8 @@ static void toggle_start_menu() {
 // ---- the Meta key: a global shortcut registered with KWin's KGlobalAccel service over D-Bus ----
 // (KWin 6 has no [ModifierOnlyShortcuts] and the daemon does not read system-wide shortcut defaults, so the program that
 // owns the menu asks for the shortcut itself, as KDE applications do.)  Meta alone is the "modifier only" sequence
-// Qt::META (0x10000000).  KGlobalAccel keeps the choice in the user's kglobalshortcutsrc, so it can be changed there.
+// Qt::META (0x10000000).  It is set explicitly at every start: loading the value KGlobalAccel stored in the user's
+// kglobalshortcutsrc gave an empty shortcut after the first run.
 static const char *kShortcutComponent = "smechdesktop_startmenu";
 static bool shortcut_registered = false;
 
@@ -79,10 +80,10 @@ static bool kglobalaccel_call(const char *method, bool with_keys, int key, unsig
 
 static void register_meta_shortcut(App *, AppClient *, Timeout *timeout, void *) {
     const int META_ALONE = 0x10000000;                      // Qt::META: the Meta key pressed and released on its own
-    const unsigned SET_PRESENT = 2, IS_DEFAULT = 8;         // KGlobalAccel::SetShortcutFlag
+    const unsigned SET_PRESENT = 2, NO_AUTOLOADING = 4, IS_DEFAULT = 8; // KGlobalAccel::SetShortcutFlag
     if (kglobalaccel_call("doRegister", false, 0, 0) &&
         kglobalaccel_call("setShortcut", true, META_ALONE, IS_DEFAULT) &&
-        kglobalaccel_call("setShortcut", true, META_ALONE, SET_PRESENT)) {
+        kglobalaccel_call("setShortcut", true, META_ALONE, SET_PRESENT | NO_AUTOLOADING)) { // not the stored value: it can be empty
         shortcut_registered = true;
         DBusError error;
         dbus_error_init(&error);

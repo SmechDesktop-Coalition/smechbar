@@ -180,8 +180,8 @@ Pressing Meta on its own opens and closes the menu. KWin 6 does not read `[Modif
 daemon inside KWin does not read the `[services]` entries of a system-wide `kglobalshortcutsrc` (found by testing: the Meta+Space
 launcher key listed there never fired either). So `winbar-wl` registers the shortcut itself over D-Bus when it starts, the way KDE
 applications do: `org.kde.KGlobalAccel.doRegister` and `setShortcut` with the modifier-only sequence Qt::META, then it listens for the
-`globalShortcutPressed` signal of its component (`smechdesktop_startmenu`). KGlobalAccel stores the assignment in the user's
-`kglobalshortcutsrc`. When `winbar-wl` is not running, Meta does nothing; the start button still falls back to the plain launcher.
+`globalShortcutPressed` signal of its component (`smechdesktop_startmenu`). The key is set explicitly at every start: loading the value KGlobalAccel keeps in the user's `kglobalshortcutsrc` gave an empty
+shortcut after the first run (found when testing the installed package). When `winbar-wl` is not running, Meta does nothing; the start button still falls back to the plain launcher.
 
 The UI test sends real key presses through `wayland/tests/vkbd`, a persistent virtual keyboard with a US keymap and real Linux key
 codes (`RIG_KEYBOARD=1`, then `key "tap meta"`). `wtype` does not work for this: it builds its own keymap with made-up key codes,

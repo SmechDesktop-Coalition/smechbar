@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 // The Wayland engine of Winbar (target winbar-wl).  It replaces lib/application.cpp, the X11 engine, and implements the
 // same App / AppClient interface and the platform seam (lib/platform.h) on Wayland:
 //   * every window of Winbar (the start menu, its popups, its drag icon) is a wlr-layer-shell surface on the overlay

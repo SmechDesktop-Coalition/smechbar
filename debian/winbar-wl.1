@@ -1,0 +1,52 @@
+.\" SPDX-License-Identifier: GPL-3.0-or-later
+.TH WINBAR-WL 1 "December 2026" "smechbar-startmenu" "User Commands"
+.SH NAME
+winbar-wl \- the start menu of SmechDesktop
+.SH SYNOPSIS
+.B winbar-wl
+.SH DESCRIPTION
+.B winbar-wl
+is the Wayland port of the start menu of Winbar. It runs in the background (the SmechDesktop session starts it) and shows
+the menu when it is asked to: a card above the bar with a grid of the installed applications and buttons for the settings,
+locking the screen, signing out, restarting and shutting down.
+.PP
+.PP
+It needs a compositor that implements wlr-layer-shell, such as KWin. The menu is opened and closed by the Meta key, which the
+program registers with KWin's global shortcuts each time it starts, and by the start button of SmechBar, through the D-Bus
+method described below.
+.SH D-BUS
+The program owns the name
+.B org.smechdesktop.Winbar
+on the session bus, object
+.BR /Winbar ,
+interface
+.BR org.smechdesktop.Winbar ,
+with the methods
+.BR toggleStartMenu ,
+.B showStartMenu
+and
+.BR hideStartMenu ,
+and it emits the signal
+.B StartMenuVisible
+(a boolean) when the menu is shown or hidden.
+.SH KEYS
+Arrow keys move the selection, Return starts the selected application, Escape closes the menu, Page Up and Page Down and the
+mouse wheel scroll.
+.SH ENVIRONMENT
+.TP
+.B SMECHBAR_BAR_HEIGHT
+Height of the bar below the menu, in pixels (default 56).
+.TP
+.B WINBAR_MENU_HEIGHT
+Fixed height of the menu card in pixels, instead of fitting it to its content (used by the tests).
+.TP
+.B WINBAR_CLASSIC_MENU
+If set, show Winbar's original menu, which needs fonts that are not packaged (a developer aid).
+.SH FILES
+.TP
+.I ~/.config/winbar/winbar.cfg
+Settings of Winbar, read if present (the font of the menu can be set there with user_font).
+.SH SEE ALSO
+.BR smechbar (1)
+.SH AUTHORS
+Winbar was written by jmanc3 and contributors; the Wayland port and the menu design are by Smech.

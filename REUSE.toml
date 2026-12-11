@@ -1,0 +1,77 @@
+version = 1
+SPDX-PackageName = "smechbar-startmenu"
+SPDX-PackageDownloadLocation = "https://github.com/SmechDesktop-Coalition/smechbar"
+
+# Winbar's own files carry no notice; LICENSE.md (the GPL version 3) covers the tree.  Files with their own tags keep them
+# ("closest" precedence).
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "jmanc3 and the other contributors of Winbar"
+SPDX-License-Identifier = "GPL-3.0-only"
+
+[[annotations]]
+path = "debian/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Smech"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["lib/INIReader.h"]
+precedence = "closest"
+SPDX-FileCopyrightText = "Ben Hoyt"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = ["lib/hsluv.cpp", "lib/hsluv.h"]
+precedence = "closest"
+SPDX-FileCopyrightText = ["2015 Alexei Boronine", "2015 Roger Tallada", "2017 Martin Mitas"]
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["lib/stb_image.h", "lib/stb_rect_pack.h"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2017 Sean Barrett"
+SPDX-License-Identifier = "MIT OR Unlicense"
+
+[[annotations]]
+path = ["lib/picomath.hpp"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2022 Cesar Guirao Robles"
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = ["lib/fts_fuzzy_match.h"]
+precedence = "closest"
+SPDX-FileCopyrightText = "Forrest Smith"
+SPDX-License-Identifier = "LicenseRef-public-domain-fts"
+
+[[annotations]]
+path = ["lib/volume_mapping.cpp"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2010 Clemens Ladisch"
+SPDX-License-Identifier = "ISC"
+
+[[annotations]]
+path = ["lib/xbacklight.cpp"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2007 Keith Packard"
+SPDX-License-Identifier = "HPND-sell-variant"
+
+[[annotations]]
+path = ["wayland/protocols/plasma-window-management.xml"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2013-2014 Pier Luigi Fiorini"
+SPDX-License-Identifier = "LGPL-2.1-or-later"
+
+[[annotations]]
+path = ["wayland/protocols/wlr-layer-shell-unstable-v1.xml"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2017 Drew DeVault"
+SPDX-License-Identifier = "HPND-sell-variant"
+
+[[annotations]]
+path = ["wayland/protocols/xdg-shell.xml"]
+precedence = "closest"
+SPDX-FileCopyrightText = ["2008-2013 Kristian Høgsberg", "2013 Rafael Antognolli", "2013 Jasper St. Pierre", "2010-2013 Intel Corporation", "2015-2017 Samsung Electronics Co., Ltd", "2015-2017 Red Hat Inc."]
+SPDX-License-Identifier = "MIT"

@@ -1,0 +1,40 @@
+Source: smechbar-startmenu
+Section: x11
+Priority: optional
+Maintainer: Smech <smech@smech.xyz>
+Build-Depends: cmake,
+ debhelper-compat (= 13),
+ libcairo2-dev,
+ libdbus-1-dev,
+ libfontconfig-dev,
+ libfreetype-dev,
+ libgl-dev,
+ libglew-dev,
+ libglm-dev,
+ libpango1.0-dev,
+ libpipewire-0.3-dev,
+ librsvg2-dev,
+ libwayland-bin,
+ libwayland-dev,
+ libxkbcommon-dev,
+ pkgconf,
+Standards-Version: 4.7.2
+Rules-Requires-Root: no
+Homepage: https://github.com/SmechDesktop-Coalition/smechbar
+Vcs-Browser: https://github.com/SmechDesktop-Coalition/smechbar
+
+Package: smechbar-startmenu
+Architecture: any
+Depends: ${misc:Depends}, ${shlibs:Depends}, fonts-inter, fonts-material-design-icons-iconfont,
+Recommends: smechdesktop-generic,
+Suggests: smechbar,
+Description: start menu for SmechDesktop (Wayland port of Winbar's start menu)
+ winbar-wl is a background program that shows the start menu of SmechDesktop: a
+ rounded card above the bar with a grid of the installed apps (recently added
+ first, then A to Z) and buttons for settings, lock, sign out, restart and shut
+ down. It is built on the engine of Winbar (jmanc3/winbar) ported to Wayland and
+ draws its own menu with cairo; it needs a compositor with wlr-layer-shell, such
+ as KWin.
+ .
+ The Meta key and the start button of SmechBar open the menu; the program
+ registers the Meta shortcut with KWin itself. Search is not part of it.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: GPL-3.0-only
 // X11 implementation of the platform seam (lib/platform.h).  Behavior is identical to the code it replaced.
 #include "platform.h"
 

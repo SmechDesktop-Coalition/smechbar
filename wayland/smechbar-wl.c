@@ -1648,16 +1648,8 @@ static void draw(void) {
         if (running) {              // the running line grows with the button: it spans the whole rectangle (a little inset)
             double lw = wide ? tw - 20 : (active ? 18 : 8);
             set(cr, c_accent, mini ? 0.45 : active ? 1.0 : 0.7);
-            if (it->nw == 1) {
-                rrect(cr, x + (tw - lw) / 2.0, height - 7, lw, 3, 1.5);
-                cairo_fill(cr);
-            } else {                // several windows: two segments, like a stack
-                double sw = wide ? (lw - 3) / 2.0 : (active ? 12 : 7);
-                rrect(cr, x + tw / 2.0 - sw - 1.5, height - 7, sw, 3, 1.5);
-                cairo_fill(cr);
-                rrect(cr, x + tw / 2.0 + 1.5, height - 7, sw, 3, 1.5);
-                cairo_fill(cr);
-            }
+            rrect(cr, x + (tw - lw) / 2.0, height - 7, lw, 3, 1.5);   // one long line, also for several windows
+            cairo_fill(cr);
         }
         if (wide)
             text(cr, item_name(it), x + 10 + TASK_ICON + 8, height / 2.0 - 2, tw - TASK_ICON - 30, c_text, mini ? "Sans Italic 10" : "Sans 10", LEFT);

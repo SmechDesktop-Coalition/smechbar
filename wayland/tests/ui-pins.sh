@@ -44,5 +44,6 @@ check "two windows of a pinned app open the window list" has "$OUT/bar.log" "pop
 check "the second window did not add a button (nothing at the slot after the rectangle)" eq "$(pixel "$OUT/pins-two-windows.png" 290 870)" "$(pixel "$OUT/pins-rest.png" 290 870)"
 check "the running line starts at the left end of the rectangle" test "$(pixel "$OUT/pins-two-windows.png" 80 892)" != "$(pixel "$OUT/pins-rest.png" 80 892)"
 check "the running line reaches the right end of the rectangle" test "$(pixel "$OUT/pins-two-windows.png" 236 892)" != "$(pixel "$OUT/pins-rest.png" 236 892)"
+check "the running line is one piece (no gap in the middle, also with two windows)" eq "$(pixel "$OUT/pins-two-windows.png" 157 892)" "$(pixel "$OUT/pins-two-windows.png" 80 892)"
 echo quit >&3
 finish

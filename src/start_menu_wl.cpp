@@ -71,6 +71,9 @@ enum Action { A_NONE = -1, A_SETTINGS, A_LOCK, A_LOGOUT, A_RESTART, A_SHUTDOWN, 
 // code points of the Material Icons font: settings, lock, logout, restart_alt, power_settings_new
 const char *action_glyph[A_COUNT] = {"\xee\xa2\xb8", "\xee\xa2\x97", "\xee\xa6\xba", "\xef\x81\x93", "\xee\xa2\xac"};
 const char *action_label[A_COUNT] = {"Settings", "Lock screen", "Sign out", "Restart", "Shut down"};
+// Material Icons: search (U+E8B6), close (U+E5CD)
+const char *GLYPH_BACK = "\xee\x97\x84"; // arrow_back (U+E5C4)
+const char *GLYPH_SEARCH = "\xee\xa2\xb6", *GLYPH_CLOSE = "\xee\x97\x8d";
 
 struct Item {
     bool header = false;
@@ -79,7 +82,16 @@ struct Item {
     double x = 0, y = 0, w = 0, h = 0;   // in content coordinates (before scrolling)
 };
 
+enum Mode { M_HOME, M_ALL, M_SEARCH };
+enum Pill { P_NONE = -1, P_SEARCH, P_ALL };
+
 struct State {
+    Mode mode = M_HOME;
+    std::string query;           // the search text (search mode)
+    int hover_pill = P_NONE;
+    bool hover_back = false;
+    int hover_letter = -1;       // index in letters (all-apps mode)
+    std::vector<std::pair<char, double>> letters;   // the A-Z index: letter and the content y of its section
     Palette palette;
     std::vector<Item> items;
     double scroll = 0, content_h = 0;
@@ -100,9 +112,16 @@ double PANEL_W() { return 468 * dpi(); }
 double CELL_H() { return 96 * dpi(); }
 double ICON() { return 44 * dpi(); }
 double SECTION_H() { return 34 * dpi(); }
+double TOOLBAR() { return 56 * dpi(); }
 const int COLS = 5;
 
 double cell_w() { return (PANEL_W() - 2 * PAD()) / COLS; }
+
+// the back arrow at the left of the header (all-apps and search views)
+Bounds back_bounds() {
+    double s = 36 * dpi();
+    return Bounds(PAD() - 6 * dpi(), (HEADER() - s) / 2 + 2 * dpi(), s, s);
+}
 
 Bounds action_bounds(int i, double panel_w) {
     double s = 36 * dpi(), gap = 4 * dpi();
@@ -112,7 +131,22 @@ Bounds action_bounds(int i, double panel_w) {
 }
 
 Bounds grid_area(double w, double h) {
-    return Bounds(0, HEADER(), w, h - HEADER() - 10 * dpi());
+    return Bounds(0, HEADER() + TOOLBAR(), w, h - HEADER() - TOOLBAR() - 10 * dpi());
+}
+
+// the two pills under the header: the search field (wide) and the all-apps toggle
+Bounds pill_bounds(int i, double panel_w) {
+    double h = 34 * dpi(), y = HEADER() + 12 * dpi(); // clear of the divider line above
+    double all_w = 88 * dpi(), gap = 8 * dpi();
+    if (i == P_ALL)
+        return Bounds(panel_w - PAD() - all_w, y, all_w, h);
+    return Bounds(PAD(), y, panel_w - 2 * PAD() - all_w - gap, h);
+}
+
+// the A-Z index on the right edge in all-apps mode
+Bounds letter_bounds(size_t i, double panel_w, double area_y, double area_h, size_t n) {
+    double step = std::min(18 * dpi(), (area_h - 8 * dpi()) / std::max<size_t>(n, 1));
+    return Bounds(panel_w - PAD() + 1 * dpi(), area_y + 4 * dpi() + i * step, PAD() - 3 * dpi(), step);
 }
 
 void build_items() {
@@ -133,6 +167,7 @@ void build_items() {
     std::sort(rest.begin(), rest.end(), [&](Launcher *a, Launcher *b) { return lower(a->name) < lower(b->name); });
 
     S->items.clear();
+    S->letters.clear();
     double y = 0, pad = PAD();
     auto section = [&](const char *title, const std::vector<Launcher *> &list) {
         if (list.empty())
@@ -157,8 +192,52 @@ void build_items() {
         }
         y += ((list.size() + COLS - 1) / COLS) * CELL_H() + 6 * dpi();
     };
-    section("Recently added", recent);
-    section("All apps", rest);
+    if (S->mode == M_SEARCH) {
+        // rank: name starts with the text, a word of the name starts with it, the name contains it, the command contains it
+        std::string q = lower(S->query);
+        std::vector<std::pair<int, Launcher *>> hits;
+        for (auto *l: apps) {
+            std::string n = lower(l->name), e = lower(l->exec);
+            int score = -1;
+            if (q.empty()) score = 0;
+            else if (n.compare(0, q.size(), q) == 0) score = 0;
+            else if (n.find(" " + q) != std::string::npos) score = 1;
+            else if (n.find(q) != std::string::npos) score = 2;
+            else if (e.find(q) != std::string::npos) score = 3;
+            if (score >= 0)
+                hits.push_back({score, l});
+        }
+        std::sort(hits.begin(), hits.end(), [&](auto &a, auto &b) {
+            return a.first != b.first ? a.first < b.first : lower(a.second->name) < lower(b.second->name);
+        });
+        std::vector<Launcher *> found;
+        for (auto &h: hits) found.push_back(h.second);
+        section(S->query.empty() ? "Type to search" : (found.empty() ? "No apps found" : "Apps"), found);
+    } else if (S->mode == M_ALL) {
+        // one section per first letter; names that do not start with a letter go under "#"
+        std::vector<Launcher *> sorted = apps;
+        std::sort(sorted.begin(), sorted.end(), [&](Launcher *a, Launcher *b) { return lower(a->name) < lower(b->name); });
+        auto first = [](Launcher *l) {
+            char c = l->name.empty() ? '#' : (char) toupper((unsigned char) l->name[0]);
+            return (c >= 'A' && c <= 'Z') ? c : '#';
+        };
+        std::vector<char> order;
+        for (char c = 'A'; c <= 'Z'; c++) order.push_back(c);
+        order.push_back('#');
+        for (char c: order) {
+            std::vector<Launcher *> group;
+            for (auto *l: sorted)
+                if (first(l) == c)
+                    group.push_back(l);
+            if (group.empty())
+                continue;
+            S->letters.push_back({c, y});
+            section(std::string(1, c).c_str(), group);
+        }
+    } else {
+        section("Recently added", recent);
+        section("All apps", rest);
+    }
     S->content_h = y;
 }
 
@@ -235,6 +314,20 @@ void draw_icon(cairo_t *cr, Launcher *l, double x, double y, double size) {
     pango_cairo_show_layout(cr, layout);
 }
 
+// a Material Icons glyph centered in a box; returns nothing
+void glyph(cairo_t *cr, const char *g, double size, double x, double y, double w, double h, Color c, double a) {
+    PangoLayout *layout = get_cached_pango_font(cr, "Material Icons", (int) size, PANGO_WEIGHT_NORMAL);
+    pango_layout_set_attributes(layout, nullptr);
+    pango_layout_set_width(layout, -1);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
+    pango_layout_set_text(layout, g, -1);
+    int gw = 0, gh = 0;
+    pango_layout_get_pixel_size_safe(layout, &gw, &gh);
+    set(cr, c, a);
+    cairo_move_to(cr, x + (w - gw) / 2.0, y + (h - gh) / 2.0);
+    pango_cairo_show_layout(cr, layout);
+}
+
 void paint_menu(AppClient *client, cairo_t *cr, Container *container) {
     if (!S)
         return;
@@ -255,8 +348,20 @@ void paint_menu(AppClient *client, cairo_t *cr, Container *container) {
     cairo_stroke(cr);
 
     // header: title (or the name of the hovered action) and the action buttons
-    std::string title = S->hover_action != A_NONE ? action_label[S->hover_action] : "Applications";
-    text(cr, config->font, 17 * dpi(), PANGO_WEIGHT_BOLD, p.text, 1, title, PAD(), (HEADER() - 24 * dpi()) / 2 + 2 * dpi());
+    std::string title = S->hover_action != A_NONE ? action_label[S->hover_action]
+                        : S->mode == M_ALL ? "All apps" : S->mode == M_SEARCH ? "Search" : "Applications";
+    double title_x = PAD();
+    if (S->mode != M_HOME) {
+        Bounds bb = back_bounds();
+        if (S->hover_back) {
+            set(cr, p.text, 0.12);
+            rounded(cr, bb.x, bb.y, bb.w, bb.h, bb.h / 2);
+            cairo_fill(cr);
+        }
+        glyph(cr, GLYPH_BACK, 22 * dpi(), bb.x, bb.y, bb.w, bb.h, p.text, 0.9);
+        title_x = bb.x + bb.w + 4 * dpi();
+    }
+    text(cr, config->font, 17 * dpi(), PANGO_WEIGHT_BOLD, p.text, 1, title, title_x, (HEADER() - 24 * dpi()) / 2 + 2 * dpi());
     for (int i = 0; i < A_COUNT; i++) {
         Bounds b = action_bounds(i, W);
         bool hot = S->hover_action == i;
@@ -279,6 +384,52 @@ void paint_menu(AppClient *client, cairo_t *cr, Container *container) {
     set(cr, p.text, 0.08);
     cairo_rectangle(cr, PAD(), HEADER() - 1, W - 2 * PAD(), 1);
     cairo_fill(cr);
+
+    // toolbar: the search field and the all-apps toggle
+    {
+        Bounds sb = pill_bounds(P_SEARCH, W);
+        bool searching = S->mode == M_SEARCH;
+        set(cr, p.text, searching ? 0.12 : (S->hover_pill == P_SEARCH ? 0.12 : 0.07));
+        rounded(cr, sb.x, sb.y, sb.w, sb.h, sb.h / 2);
+        cairo_fill(cr);
+        if (searching) {
+            set(cr, p.accent, 0.9);
+            cairo_set_line_width(cr, 1.5 * dpi());
+            rounded(cr, sb.x + 0.75, sb.y + 0.75, sb.w - 1.5, sb.h - 1.5, sb.h / 2);
+            cairo_stroke(cr);
+        }
+        glyph(cr, GLYPH_SEARCH, 19 * dpi(), sb.x + 6 * dpi(), sb.y, 28 * dpi(), sb.h, p.text, 0.75);
+        double tx = sb.x + 36 * dpi(), ty = sb.y + (sb.h - 17 * dpi()) / 2 - 1 * dpi();
+        double tw = sb.w - 36 * dpi() - 34 * dpi();
+        if (S->query.empty()) {
+            text(cr, config->font, 12.5 * dpi(), PANGO_WEIGHT_NORMAL, p.text, 0.5, "Search apps", tx, ty, tw);
+        } else {
+            int w = text(cr, config->font, 12.5 * dpi(), PANGO_WEIGHT_NORMAL, p.text, 1, S->query, tx, ty, tw);
+            if (searching) { // the caret
+                set(cr, p.accent, 1);
+                cairo_rectangle(cr, tx + std::min<double>(w, tw) + 1 * dpi(), sb.y + 8 * dpi(), 1.5 * dpi(), sb.h - 16 * dpi());
+                cairo_fill(cr);
+            }
+        }
+        if (searching) // clear / leave search
+            glyph(cr, GLYPH_CLOSE, 18 * dpi(), sb.x + sb.w - 32 * dpi(), sb.y, 28 * dpi(), sb.h, p.text, 0.7);
+
+        Bounds ab = pill_bounds(P_ALL, W);
+        bool on = false; // a button, not a toggle
+        set(cr, p.text, S->hover_pill == P_ALL ? 0.14 : 0.07);
+        rounded(cr, ab.x, ab.y, ab.w, ab.h, ab.h / 2);
+        cairo_fill(cr);
+        // text only, centered in the button
+        PangoLayout *lay = get_cached_pango_font(cr, config->font, (int) (12 * dpi()), PANGO_WEIGHT_BOLD);
+        pango_layout_set_attributes(lay, nullptr);
+        pango_layout_set_width(lay, -1);
+        pango_layout_set_ellipsize(lay, PANGO_ELLIPSIZE_NONE);
+        pango_layout_set_text(lay, "All apps", -1);
+        int lw = 0, lh = 0;
+        pango_layout_get_pixel_size_safe(lay, &lw, &lh);
+        text(cr, config->font, 12 * dpi(), PANGO_WEIGHT_BOLD, p.text, on ? 1 : 0.9, "All apps", ab.x + (ab.w - lw) / 2.0,
+             ab.y + (ab.h - lh) / 2.0);
+    }
 
     // the grid, clipped under the header
     Bounds area = grid_area(W, H);
@@ -321,6 +472,22 @@ void paint_menu(AppClient *client, cairo_t *cr, Container *container) {
         rounded(cr, W - 8 * dpi(), ty, 3 * dpi(), th, 1.5 * dpi());
         cairo_fill(cr);
     }
+
+    // the A-Z index (all-apps mode): click a letter to jump to its section
+    if (S->mode == M_ALL) {
+        for (size_t i = 0; i < S->letters.size(); i++) {
+            Bounds b = letter_bounds(i, W, area.y, area.h, S->letters.size());
+            bool hot = S->hover_letter == (int) i;
+            if (hot) {
+                set(cr, p.accent, 0.9);
+                rounded(cr, b.x, b.y, b.w, b.h, b.w / 2);
+                cairo_fill(cr);
+            }
+            std::string l(1, S->letters[i].first);
+            text(cr, config->font, 8.5 * dpi(), PANGO_WEIGHT_BOLD, hot ? p.background : p.accent, hot ? 1 : 0.9, l,
+                 b.x + (b.w - 6 * dpi()) / 2, b.y + (b.h - 11 * dpi()) / 2);
+        }
+    }
 }
 
 int item_at(AppClient *client, double mx, double my) {
@@ -347,6 +514,27 @@ int action_at(AppClient *client, double mx, double my) {
     return A_NONE;
 }
 
+int pill_at(AppClient *client, double mx, double my) {
+    for (int i = 0; i < 2; i++) {
+        Bounds b = pill_bounds(i, client->bounds->w);
+        if (mx >= b.x && mx < b.x + b.w && my >= b.y && my < b.y + b.h)
+            return i;
+    }
+    return P_NONE;
+}
+
+int letter_at(AppClient *client, double mx, double my) {
+    if (S->mode != M_ALL)
+        return -1;
+    Bounds area = grid_area(client->bounds->w, client->bounds->h);
+    for (size_t i = 0; i < S->letters.size(); i++) {
+        Bounds b = letter_bounds(i, client->bounds->w, area.y, area.h, S->letters.size());
+        if (mx >= b.x - 2 * dpi() && my >= b.y && my < b.y + b.h)
+            return (int) i;
+    }
+    return -1;
+}
+
 void close_menu(AppClient *client) {
     client_close_threaded(client->app, client);
 }
@@ -367,11 +555,34 @@ void run_action(AppClient *client, int action) {
     close_menu(client);
 }
 
+// switch between the home view, all apps A-Z and search; every switch starts at the top
+void set_mode(AppClient *client, Mode mode) {
+    S->mode = mode;
+    if (mode != M_SEARCH)
+        S->query.clear();
+    S->scroll = 0;
+    S->selected = -1;
+    S->hover = -1;
+    build_items();
+    if (mode == M_SEARCH)
+        for (size_t i = 0; i < S->items.size(); i++)
+            if (!S->items[i].header) { S->selected = (int) i; break; }
+    request_refresh(client->app, client);
+}
+
 void motion(AppClient *client, cairo_t *cr, Container *container) {
     if (!S)
         return;
     S->hover_action = action_at(client, client->mouse_current_x, client->mouse_current_y);
-    S->hover = S->hover_action != A_NONE ? -1 : item_at(client, client->mouse_current_x, client->mouse_current_y);
+    S->hover_pill = pill_at(client, client->mouse_current_x, client->mouse_current_y);
+    {
+        Bounds bb = back_bounds();
+        double mx = client->mouse_current_x, my = client->mouse_current_y;
+        S->hover_back = S->mode != M_HOME && mx >= bb.x && mx < bb.x + bb.w && my >= bb.y && my < bb.y + bb.h;
+    }
+    S->hover_letter = letter_at(client, client->mouse_current_x, client->mouse_current_y);
+    S->hover = (S->hover_action != A_NONE || S->hover_pill != P_NONE || S->hover_back || S->hover_letter >= 0)
+               ? -1 : item_at(client, client->mouse_current_x, client->mouse_current_y);
     if (S->hover >= 0)
         S->selected = -1; // the mouse takes over from the keyboard selection
 }
@@ -380,6 +591,9 @@ void leave(AppClient *client, cairo_t *cr, Container *container) {
     if (S) {
         S->hover = -1;
         S->hover_action = A_NONE;
+        S->hover_pill = P_NONE;
+        S->hover_back = false;
+        S->hover_letter = -1;
     }
 }
 
@@ -389,6 +603,31 @@ void clicked(AppClient *client, cairo_t *cr, Container *container) {
     int action = action_at(client, client->mouse_current_x, client->mouse_current_y);
     if (action != A_NONE) {
         run_action(client, action);
+        return;
+    }
+    int pill = pill_at(client, client->mouse_current_x, client->mouse_current_y);
+    if (S->hover_back) {
+        set_mode(client, M_HOME);
+        return;
+    }
+    if (pill == P_ALL) {
+        set_mode(client, M_ALL); // a button: it always opens the A-Z view (back arrow or Escape goes back)
+        return;
+    }
+    if (pill == P_SEARCH) {
+        Bounds sb = pill_bounds(P_SEARCH, client->bounds->w);
+        bool on_clear = S->mode == M_SEARCH && client->mouse_current_x >= sb.x + sb.w - 36 * dpi();
+        if (S->mode != M_SEARCH)
+            set_mode(client, M_SEARCH);
+        else if (on_clear)
+            set_mode(client, M_HOME);
+        return;
+    }
+    int letter = letter_at(client, client->mouse_current_x, client->mouse_current_y);
+    if (letter >= 0) {
+        Bounds area = grid_area(client->bounds->w, client->bounds->h);
+        S->scroll = S->letters[letter].second;
+        clamp_scroll(area.h);
         return;
     }
     int i = item_at(client, client->mouse_current_x, client->mouse_current_y);
@@ -448,12 +687,45 @@ void move_selection(AppClient *client, int dx, int dy) {
     clamp_scroll(area.h);
 }
 
+// the search text changed: rebuild the results and select the first one
+void set_mode_search_refresh(AppClient *client) {
+    S->scroll = 0;
+    S->selected = -1;
+    S->hover = -1;
+    build_items();
+    for (size_t i = 0; i < S->items.size(); i++)
+        if (!S->items[i].header) { S->selected = (int) i; break; }
+    request_refresh(client->app, client);
+}
+
 void key(AppClient *client, cairo_t *cr, Container *container, bool is_string, xkb_keysym_t keysym, char string[64],
          uint16_t mods, xkb_key_direction direction) {
     if (!S || direction == XKB_KEY_UP)
         return;
+    // typing starts (or continues) a search; Backspace edits it
+    bool printable = is_string && string[0] != 0 && (unsigned char) string[0] >= 0x20 && string[0] != 0x7f;
+    if (printable && !(mods & (XCB_MOD_MASK_CONTROL | 8 /* Alt */))) {
+        if (S->mode != M_SEARCH) {
+            S->mode = M_SEARCH;
+            S->query.clear();
+        }
+        S->query += string;
+        set_mode_search_refresh(client);
+        return;
+    }
+    if (keysym == XKB_KEY_BackSpace && S->mode == M_SEARCH) {
+        if (!S->query.empty()) {
+            size_t n = S->query.size() - 1;
+            while (n > 0 && ((unsigned char) S->query[n] & 0xC0) == 0x80) n--; // drop one UTF-8 character
+            S->query.erase(n);
+        }
+        set_mode_search_refresh(client);
+        return;
+    }
     switch (keysym) {
-        case XKB_KEY_Escape: close_menu(client); break;
+        case XKB_KEY_Escape:
+            if (S->mode != M_HOME) set_mode(client, M_HOME); else close_menu(client);
+            break;
         case XKB_KEY_Left: move_selection(client, -1, 0); break;
         case XKB_KEY_Right: move_selection(client, 1, 0); break;
         case XKB_KEY_Up: move_selection(client, 0, -1); break;
@@ -503,8 +775,8 @@ void start_app_menu(bool autoclose) {
     settings.force_position = true;
     settings.w = PANEL_W();
     // as tall as its content (header, apps, a little air), at least 300 and at most 600 pixels, and always on the screen
-    double wanted = HEADER() + S->content_h + 16 * S->dpi;
-    settings.h = std::max(300 * S->dpi, std::min({wanted, 600 * S->dpi, app->bounds.h - config->taskbar_height - 24 * S->dpi}));
+    double wanted = HEADER() + TOOLBAR() + S->content_h + 16 * S->dpi;
+    settings.h = std::max(440 * S->dpi, std::min({wanted, 600 * S->dpi, app->bounds.h - config->taskbar_height - 24 * S->dpi}));
     if (const char *fixed = getenv("WINBAR_MENU_HEIGHT")) // a fixed card height, for the UI tests
         settings.h = std::max(200, atoi(fixed));
     settings.x = 8;

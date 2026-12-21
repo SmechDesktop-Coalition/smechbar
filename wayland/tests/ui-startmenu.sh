@@ -45,6 +45,8 @@ name_owned() {
 toggle() { dbus-send --session --type=method_call --dest=org.smechdesktop.Winbar /Winbar org.smechdesktop.Winbar.toggleStartMenu; sleep 2.5; }
 # a pixel inside the menu panel: differs from the bare desktop when the menu is open
 menu_pixel() { pixel "$1" 240 520; }
+# a hash of the whole menu card (host display 1600x900, card at the left): two views of the menu differ when it changes
+menu_sig() { convert "$1" -crop 470x640+8+230 +repage -format '%#' info:; }
 
 for _ in $(seq 1 90); do name_owned && break; sleep 1; done
 check "the session started the menu program (it owns org.smechdesktop.Winbar)" name_owned
@@ -83,7 +85,7 @@ check "the menu program survived" pgrep -x winbar-wl
 say "abs 900 300" 1; say "click" 2.5
 toggle
 rig_shot "$OUT/g2-list.png"
-say "abs 71 365" 1; say "click" 4; rig_shot "$OUT/h-app.png"
+say "abs 70 420" 1; say "click" 4; rig_shot "$OUT/h-app.png"
 check "clicking an app entry starts that app" test -e "$OUT/launched"
 check "the menu closed after starting the app" test "$(menu_pixel $OUT/h-app.png)" = "$(menu_pixel $OUT/a-closed.png)"
 
@@ -91,6 +93,24 @@ toggle
 say "abs 285 267" 1; say "click" 6
 check "the settings button starts the settings app" pgrep -f "^(/usr/bin/)?smechdesktop-settings"
 pkill -f "^(/usr/bin/)?smechdesktop-settings"; sleep 1
+
+echo "search and all apps:"
+toggle; say "abs 900 300" 1; rig_shot "$OUT/s0-home.png"   # pointer away from the buttons the earlier checks used
+say "abs 414 328" 1; say "click" 2; rig_shot "$OUT/s1-all.png"
+check "the All apps button opens the A-Z view" test "$(menu_sig $OUT/s1-all.png)" != "$(menu_sig $OUT/s0-home.png)"
+say "abs 414 328" 1; say "click" 2; rig_shot "$OUT/s2-all-again.png"
+check "All apps is a button: a second click keeps the A-Z view" test "$(menu_sig $OUT/s2-all-again.png)" = "$(menu_sig $OUT/s1-all.png)"
+say "abs 40 268" 1; say "click" 2; rig_shot "$OUT/s3-back.png"
+check "the back arrow returns to the home view" test "$(menu_sig $OUT/s3-back.png)" = "$(menu_sig $OUT/s0-home.png)"
+rm -f "$OUT/launched"
+say "abs 184 328" 1; say "click" 1.5
+for k in s t a r t; do key "tap $k" 0.4; done
+rig_shot "$OUT/s4-search.png"
+check "typing in the search field filters the apps" test "$(menu_sig $OUT/s4-search.png)" != "$(menu_sig $OUT/s0-home.png)"
+key "tap enter" 4
+check "Enter starts the first search result" test -e "$OUT/launched"
+rig_shot "$OUT/s5-launched.png"
+check "the menu closed after starting the found app" test "$(menu_pixel $OUT/s5-launched.png)" = "$(menu_pixel $OUT/a-closed.png)"
 
 echo "without the menu program:"
 pkill -x winbar-wl; sleep 2

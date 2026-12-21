@@ -1119,7 +1119,8 @@ struct WlSurf {
     bool configured = false;
     bool keyboard_exclusive = false;
     bool mapped_once = false;
-    cairo_surface_t *image = nullptr;               // client->cr draws into this
+    cairo_surface_t *image = nullptr;               // client->cr draws into this (w*scale by h*scale pixels, device scale = scale)
+    int scale = 1;                                  // integer buffer scale of the surface (HiDPI)
     bool blur = false;                              // ask KWin to blur what is behind the surface
     org_kde_kwin_blur *blur_object = nullptr;
     std::string cursor_name = "left_ptr";
@@ -1155,6 +1156,18 @@ static struct {
     unsigned int next_window_id = 1;
     std::string clipboard;
 } W;
+
+// Integer HiDPI: surfaces are drawn at the highest wl_output scale (or WINBAR_WL_SCALE for tests). The widget code keeps
+// working in logical pixels; cairo's device scale multiplies them, and the buffer is declared with the same scale.
+static int target_scale() {
+    static int forced = getenv("WINBAR_WL_SCALE") ? atoi(getenv("WINBAR_WL_SCALE")) : 0;
+    if (forced >= 1 && forced <= 4)
+        return forced;
+    int best = 1;
+    for (auto *o: W.outputs)
+        best = std::max(best, o->scale);
+    return std::min(best, 4);
+}
 
 // Defined by the program (src/main_wl.cpp): tells whoever listens that the start menu is shown or hidden.
 void menu_visibility_changed(bool visible);
@@ -1484,15 +1497,21 @@ static bool any_popup_open(App *app) {
 
 static void resize_image(WlSurf *s, int w, int h) {
     AppClient *client = s->client;
-    if (s->image && cairo_image_surface_get_width(s->image) == w && cairo_image_surface_get_height(s->image) == h)
+    int scale = target_scale();
+    if (s->image && s->scale == scale && cairo_image_surface_get_width(s->image) == w * scale &&
+        cairo_image_surface_get_height(s->image) == h * scale)
         return;
+    s->scale = scale;
+    if (s->surface)
+        wl_surface_set_buffer_scale(s->surface, scale);
     if (client->cr) {
         remove_cached_fonts(client->cr);
         cairo_destroy(client->cr);
     }
     if (s->image)
         cairo_surface_destroy(s->image);
-    s->image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    s->image = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w * scale, h * scale);
+    cairo_surface_set_device_scale(s->image, scale, scale);
     client->cr = cairo_create(s->image);
 }
 
@@ -1675,6 +1694,8 @@ void client_show(App *app, AppClient *client) {
     s->keyboard_exclusive = client->popup_info.is_popup && client->popup_info.takes_input_focus;
     s->surface = wl_compositor_create_surface(W.compositor);
     by_surface[s->surface] = client;
+    resize_image(s, s->w, s->h); // picks the HiDPI scale now that the surface exists
+    wl_surface_set_buffer_scale(s->surface, s->scale); // resize_image returns early when nothing changed
     s->layer = zwlr_layer_shell_v1_get_layer_surface(W.layer_shell, s->surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY,
                                                      client->name.c_str());
     zwlr_layer_surface_v1_add_listener(s->layer, &layer_listener, s);

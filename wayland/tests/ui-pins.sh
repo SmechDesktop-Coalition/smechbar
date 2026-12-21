@@ -40,6 +40,9 @@ rig_shot "$OUT/pins-two-windows.png"
 say "abs 88 870" 1; say "click" 3                  # two windows under one icon: a list opens, no second button
 rig_shot "$OUT/pins-list.png"
 check "two windows of a pinned app open the window list" has "$OUT/bar.log" "popup open kind=7"
-check "the second window did not add a button (nothing at the second slot)" eq "$(pixel "$OUT/pins-two-windows.png" 148 870)" "$(pixel "$OUT/pins-rest.png" 148 870)"
+# an open app is a wide rectangle (icon and name, 190 px from x=62); the slot after it stays empty when a second window opens
+check "the second window did not add a button (nothing at the slot after the rectangle)" eq "$(pixel "$OUT/pins-two-windows.png" 290 870)" "$(pixel "$OUT/pins-rest.png" 290 870)"
+check "the running line starts at the left end of the rectangle" test "$(pixel "$OUT/pins-two-windows.png" 80 892)" != "$(pixel "$OUT/pins-rest.png" 80 892)"
+check "the running line reaches the right end of the rectangle" test "$(pixel "$OUT/pins-two-windows.png" 236 892)" != "$(pixel "$OUT/pins-rest.png" 236 892)"
 echo quit >&3
 finish

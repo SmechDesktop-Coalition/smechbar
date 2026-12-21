@@ -66,6 +66,8 @@ static struct color c_bg, c_surface, c_accent, c_text;
 struct win {
     struct org_kde_plasma_window *w;
     char *title, *app_id, *icon_name;
+    char appname[96];         // the app's name from its .desktop file (the label of its task button)
+    bool name_tried;
     cairo_surface_t *icon;
     bool icon_tried;
     uint32_t state;
@@ -1469,8 +1471,13 @@ static void layout(void) {
     x -= 6;
     for (int k = 0; k < nvis; k++) { x -= 34; r_sni[k] = (struct rect){x, 32}; }
 }
-static double task_w(void) { return labels ? TASK_W_LABEL : TASK_W_ICON; }
-static double task_x(int i) { return START_W + 6 + i * (task_w() + TASK_GAP); }
+// Task buttons: a pinned app that is not running is an icon; an open app is a rectangle with its icon and name.  The
+// rectangles shrink (down to TASK_W_MIN) when there are too many to fit between the start tile and the tray.
+#define TASK_W_MIN 112
+static double t_x[96], t_w[96];
+static void task_layout(void);
+static double task_x(int i) { task_layout(); return i >= 0 && i < 96 ? t_x[i] : 0; }
+static double task_wi(int i) { task_layout(); return i >= 0 && i < 96 ? t_w[i] : TASK_W_ICON; }
 
 static bool is_task(struct win *w) { return w->ready && !(w->state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_SKIPTASKBAR); }
 
@@ -1507,8 +1514,54 @@ static bool item_all_minimized(struct item *it) {
     for (int k = 0; k < it->nw; k++) if (!(it->w[k]->state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_MINIMIZED)) return false;
     return true;
 }
-static int task_count(void) { rebuild_items(); return nitems; }
 static struct item *nth_item(int n) { rebuild_items(); return n >= 0 && n < nitems ? &items[n] : NULL; }
+
+static void task_layout(void) {
+    layout();
+    rebuild_items();
+    double left = width - SHOW_W;                      // the leftmost thing of the tray bounds the task area
+    struct rect rs[] = {r_clock, r_bell, r_bat, r_vol, r_net, r_bt};
+    for (unsigned k = 0; k < sizeof rs / sizeof rs[0]; k++) if (rs[k].w > 0 && rs[k].x < left) left = rs[k].x;
+    for (int k = 0; k < nvis; k++) if (r_sni[k].x < left) left = r_sni[k].x;
+    double avail = left - 12 - (START_W + 6);
+    int wide = 0;
+    double fixed = 0;
+    for (int i = 0; i < nitems; i++) {
+        if (items[i].nw > 0 || labels) wide++; else fixed += TASK_W_ICON;
+    }
+    fixed += (nitems > 0 ? nitems - 1 : 0) * TASK_GAP;
+    double ww = TASK_W_LABEL;
+    if (wide && fixed + wide * ww > avail) ww = (avail - fixed) / wide;
+    if (ww < TASK_W_MIN) ww = TASK_W_MIN;
+    double x = START_W + 6;
+    for (int i = 0; i < nitems && i < 96; i++) {
+        t_w[i] = (items[i].nw > 0 || labels) ? ww : TASK_W_ICON;
+        t_x[i] = x;
+        x += t_w[i] + TASK_GAP;
+    }
+}
+
+// the name shown on an open app's button: the app's name from its .desktop file, else its app id, else the window title
+static const char *item_name(struct item *it) {
+    if (it->pin && it->pin->name[0]) return it->pin->name;
+    struct win *w = it->nw ? it->w[0] : NULL;
+    if (!w) return "";
+    if (!w->name_tried) {
+        w->name_tried = true;
+        if (w->app_id && *w->app_id) {
+            struct pin tmp;
+            char lower[128];
+            snprintf(lower, sizeof lower, "%s", w->app_id);
+            for (char *c = lower; *c; c++) if (*c >= 'A' && *c <= 'Z') *c += 32;
+            const char *last = strrchr(lower, '.');
+            if ((load_desktop(w->app_id, &tmp) || load_desktop(lower, &tmp) || (last && load_desktop(last + 1, &tmp))) && tmp.name[0])
+                COPY(w->appname, tmp.name);
+        }
+    }
+    if (w->appname[0]) return w->appname;
+    if (w->app_id && *w->app_id) return w->app_id;
+    return w->title && *w->title ? w->title : "window";
+}
 
 static void draw_pin_glyph(cairo_t *cr, struct pin *pn, double x, double y) {
     if (!pn->tried) { pn->tried = true; pn->icon = find_icon(pn->icon_name, TASK_ICON); }
@@ -1579,36 +1632,35 @@ static void draw(void) {
     for (int i = 0; i < nitems; i++) {
         struct item *it = &items[i];
         struct win *w = it->nw ? it->w[0] : NULL;                    // newest window of the group
-        double x = task_x(i), tw = task_w();
+        double x = task_x(i), tw = task_wi(i);
+        bool running = it->nw > 0, wide = tw > TASK_W_ICON + 1;
         bool active = item_active(it), mini = item_all_minimized(it);
-        if (active || hover == i) { set(cr, c_surface, active ? 1.0 : 0.7); rrect(cr, x, 4, tw, height - 8, 6); cairo_fill(cr); }
+        // the original look (rounded plate, pill-shaped running line); an open app is a wide rectangle with its icon and name
+        double plate = active ? 1.0 : hover == i ? 0.7 : running ? 0.45 : 0.0;
+        if (plate > 0) { set(cr, c_surface, plate); rrect(cr, x, 4, tw, height - 8, 6); cairo_fill(cr); }
         cairo_save(cr);
         if (mini) cairo_push_group(cr);
-        double ix = labels ? x + 10 : x + (tw - TASK_ICON) / 2.0;
+        double ix = wide ? x + 10 : x + (tw - TASK_ICON) / 2.0;
         if (it->pin) draw_pin_glyph(cr, it->pin, ix, (height - TASK_ICON) / 2.0 - 2);
         else draw_task_glyph(cr, w, ix, (height - TASK_ICON) / 2.0 - 2);
         if (mini) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.45); }
         cairo_restore(cr);
-        if (it->nw == 1) {          // running indicator: long for the focused window, short for others, faint when minimized
-            double iw_ = active ? 18 : 8;
-            set(cr, c_accent, mini ? 0.45 : 1.0);
-            rrect(cr, x + (tw - iw_) / 2.0, height - 7, iw_, 3, 1.5);
-            cairo_fill(cr);
-        } else if (it->nw > 1) {    // several windows: two segments, like a stack
-            double sw = active ? 12 : 7;
-            set(cr, c_accent, mini ? 0.45 : 1.0);
-            rrect(cr, x + tw / 2.0 - sw - 1.5, height - 7, sw, 3, 1.5);
-            cairo_fill(cr);
-            rrect(cr, x + tw / 2.0 + 1.5, height - 7, sw, 3, 1.5);
-            cairo_fill(cr);
+        if (running) {              // the running line grows with the button: it spans the whole rectangle (a little inset)
+            double lw = wide ? tw - 20 : (active ? 18 : 8);
+            set(cr, c_accent, mini ? 0.45 : active ? 1.0 : 0.7);
+            if (it->nw == 1) {
+                rrect(cr, x + (tw - lw) / 2.0, height - 7, lw, 3, 1.5);
+                cairo_fill(cr);
+            } else {                // several windows: two segments, like a stack
+                double sw = wide ? (lw - 3) / 2.0 : (active ? 12 : 7);
+                rrect(cr, x + tw / 2.0 - sw - 1.5, height - 7, sw, 3, 1.5);
+                cairo_fill(cr);
+                rrect(cr, x + tw / 2.0 + 1.5, height - 7, sw, 3, 1.5);
+                cairo_fill(cr);
+            }
         }
-        if (labels) {
-            char title[160];
-            const char *base = w && w->title && *w->title ? w->title : it->pin ? it->pin->name : w && w->app_id ? w->app_id : "window";
-            if (it->nw > 1) snprintf(title, sizeof title, "%s  (%d)", base, it->nw);
-            else snprintf(title, sizeof title, "%s", base);
-            text(cr, title, x + 10 + TASK_ICON + 8, height / 2.0 - 2, tw - TASK_ICON - 30, c_text, mini ? "Sans Italic 10" : "Sans 10", LEFT);
-        }
+        if (wide)
+            text(cr, item_name(it), x + 10 + TASK_ICON + 8, height / 2.0 - 2, tw - TASK_ICON - 30, c_text, mini ? "Sans Italic 10" : "Sans 10", LEFT);
     }
 
     // tray, right to left: show-desktop sliver, notifications, clock, battery, volume, network, bluetooth
@@ -1652,7 +1704,7 @@ static struct win *win_of(struct org_kde_plasma_window *p) {
     return NULL;
 }
 static void w_title(void *d, struct org_kde_plasma_window *p, const char *t) { (void)d; struct win *w = win_of(p); if (w) { free(w->title); w->title = strdup(t); dirty = true; } }
-static void w_appid(void *d, struct org_kde_plasma_window *p, const char *t) { (void)d; struct win *w = win_of(p); if (w) { free(w->app_id); w->app_id = strdup(t); w->icon_tried = false; dirty = true; } }
+static void w_appid(void *d, struct org_kde_plasma_window *p, const char *t) { (void)d; struct win *w = win_of(p); if (w) { free(w->app_id); w->app_id = strdup(t); w->icon_tried = false; w->name_tried = false; w->appname[0] = 0; dirty = true; } }
 static void w_state(void *d, struct org_kde_plasma_window *p, uint32_t f) { (void)d; struct win *w = win_of(p); if (w) { w->state = f; dirty = true; } }
 static void w_vd(void *d, struct org_kde_plasma_window *p, int32_t n) { (void)d; (void)p; (void)n; }
 static void w_icon_name(void *d, struct org_kde_plasma_window *p, const char *n) { (void)d; struct win *w = win_of(p); if (w) { free(w->icon_name); w->icon_name = strdup(n); w->icon_tried = false; dirty = true; } }
@@ -2214,7 +2266,7 @@ static void task_menu_open(int idx, struct item *it) {
         menu_add("", 0, false, true, false, false);
         menu_add(it->nw > 1 ? "Close all windows" : "Close window", A_CLOSE, true, false, false, false);
     }
-    wl_anchor = task_x(idx) + task_w() / 2.0;
+    wl_anchor = task_x(idx) + task_wi(idx) / 2.0;
     popup_open(8);
 }
 static void task_menu_action(int action) {
@@ -2297,10 +2349,10 @@ static int hit(double x, double y) {
     if (in_tile(r_net, x)) return H_NET;
     if (in_tile(r_bt, x)) return H_BT;
     for (int k = 0; k < nvis; k++) if (in_tile(r_sni[k], x)) return H_SNI + k;
-    int idx = (int)((x - START_W - 6) / (task_w() + TASK_GAP));
-    if (x < START_W + 6 || idx < 0 || idx >= task_count()) return H_NONE;
-    double within = x - task_x(idx);
-    return within <= task_w() ? idx : H_NONE;
+    task_layout();
+    for (int i = 0; i < nitems && i < 96; i++)
+        if (x >= t_x[i] && x < t_x[i] + t_w[i]) return i;
+    return H_NONE;
 }
 static pid_t spawn(const char *cmd) {
     pid_t p = fork();
@@ -2427,7 +2479,7 @@ static void p_button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint
         wl_n = it->nw;
         for (int k = 0; k < it->nw; k++) wl_wins[k] = it->w[k];
         wl_pin = it->pin;
-        wl_anchor = task_x(h) + task_w() / 2.0;
+        wl_anchor = task_x(h) + task_wi(h) / 2.0;
         popup_open(7);
         return;
     }

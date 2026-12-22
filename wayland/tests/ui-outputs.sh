@@ -39,6 +39,17 @@ kd output.1.enable; place
 sleep 2; rig_shot "$OUT/back.png"
 check "primary output back: two bars again" test "$(count)" = 2
 
+# The primary bar (system area) follows the main monitor of the display settings.
+# The bar is slightly translucent, so an empty stretch can show a couple of shades; icons show dozens.
+icons() { [ "$(convert "$1" -crop "140x40+$2+850" +repage -format '%k' info:)" -gt 8 ]; }
+noicons() { ! icons "$1" "$2"; }
+kd output.2.priority.1; rig_shot "$OUT/main2.png"
+check "screen 2 made main: its panel gets the system area" icons "$OUT/main2.png" 1320
+check "and the panel on screen 1 loses it" noicons "$OUT/main2.png" 520
+check "still two bars" test "$(count)" = 2
+kd output.1.priority.1; rig_shot "$OUT/main1.png"
+check "screen 1 made main again: the system area returns" icons "$OUT/main1.png" 520
+
 # Each panel lists only the windows of its own screen.
 APP=$(for a in ${OUTPUTS_APP:-smechdesktop-settings konsole foot kwrite}; do command -v "$a" && break; done)
 if [ -n "$APP" ]; then

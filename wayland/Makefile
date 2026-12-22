@@ -5,7 +5,7 @@
 CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra
 PKGS = cairo pangocairo wayland-client librsvg-2.0 gio-2.0
-PROTOS = wlr-layer-shell-unstable-v1 plasma-window-management xdg-shell xdg-output-unstable-v1
+PROTOS = wlr-layer-shell-unstable-v1 plasma-window-management xdg-shell xdg-output-unstable-v1 kde-output-order-v1
 all: smechbar-wl
 gen:
 	mkdir -p gen

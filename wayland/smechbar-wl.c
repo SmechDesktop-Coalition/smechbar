@@ -47,6 +47,7 @@
 #include <unistd.h>
 #include <wayland-client.h>
 #include "xdg-output-unstable-v1-client.h"
+#include "kde-output-order-v1-client.h"
 
 #include "plasma-window-management-client.h"
 #include "wlr-layer-shell-unstable-v1-client.h"
@@ -2532,7 +2533,7 @@ static const struct wl_seat_listener seat_l = {seat_caps, seat_name};
 // other output (SMECHBAR_OUTPUT=<registry name of that wl_output>, the same number for every client).  A secondary
 // bar has no tray and ends when its output goes away or the primary ends.
 #define MAX_OUTPUTS 8
-static struct out { uint32_t name; struct wl_output *o; pid_t child; struct zxdg_output_v1 *xo; int x, y, w, h, scale; } outs[MAX_OUTPUTS];
+static struct out { uint32_t name; struct wl_output *o; pid_t child; struct zxdg_output_v1 *xo; int x, y, w, h, scale; char connector[32]; } outs[MAX_OUTPUTS];
 static struct zxdg_output_manager_v1 *xdg_outputs;
 static int nouts;
 static uint32_t my_name;                 // registry name of the output this bar is on
@@ -2572,7 +2573,14 @@ static void o_scale(void *d, struct wl_output *wo, int32_t factor) {
     for (int i = 0; i < nouts; i++)
         if (outs[i].o == wo) outs[i].scale = factor;
 }
-static const struct wl_output_listener wo_l = {.geometry = o_geometry, .mode = o_mode, .done = o_done, .scale = o_scale};
+static void o_name(void *d, struct wl_output *wo, const char *name) {
+    (void)d;
+    for (int i = 0; i < nouts; i++)
+        if (outs[i].o == wo) snprintf(outs[i].connector, sizeof outs[i].connector, "%s", name);
+}
+static void o_description(void *d, struct wl_output *wo, const char *text) { (void)d; (void)wo; (void)text; }
+static const struct wl_output_listener wo_l = {.geometry = o_geometry, .mode = o_mode, .done = o_done, .scale = o_scale,
+                                               .name = o_name, .description = o_description};
 
 static void watch_output(struct out *o) {
     if (!xdg_outputs || o->xo) return;
@@ -2632,10 +2640,10 @@ static void bar_surface_create(void);
 
 static bool bar_is_secondary(void) { return secondary; }
 
-static void output_added(struct wl_registry *r, uint32_t name) {
+static void output_added(struct wl_registry *r, uint32_t name, uint32_t ver) {
     if (nouts >= MAX_OUTPUTS) return;
     struct out *o = &outs[nouts++];
-    *o = (struct out){.name = name, .o = wl_registry_bind(r, name, &wl_output_interface, 2), .scale = 1};
+    *o = (struct out){.name = name, .o = wl_registry_bind(r, name, &wl_output_interface, ver < 4 ? ver : 4), .scale = 1};
     wl_output_add_listener(o->o, &wo_l, NULL);
     watch_output(o);
     if (started && !secondary) {
@@ -2680,13 +2688,49 @@ static void apply_scale(void) {
     dirty = true;
 }
 
+// KWin lists the outputs in priority order; the first is the "main monitor" of the display settings.  The primary bar
+// (the one with the tray) lives there.
+static struct kde_output_order_v1 *output_order;
+static char main_output[32];
+static bool order_complete = true;
+
+static void follow_main_output(void) {
+    if (secondary || !started || !main_output[0]) return;
+    for (int i = 0; i < nouts; i++) {
+        if (strcmp(outs[i].connector, main_output) || outs[i].name == my_name) continue;
+        uint32_t old = my_name;
+        stop_bar(&outs[i]);                       // the secondary bar that was there
+        my_name = outs[i].name;
+        my_output = outs[i].o;
+        bar_surface_create();
+        for (int k = 0; k < nouts; k++)
+            if (outs[k].name == old) spawn_bar(&outs[k]);
+        return;
+    }
+}
+static void oo_output(void *d, struct kde_output_order_v1 *o, const char *name) {
+    (void)d; (void)o;
+    if (order_complete) snprintf(main_output, sizeof main_output, "%s", name);   // the first name of a new list
+    order_complete = false;
+}
+static void oo_done(void *d, struct kde_output_order_v1 *o) {
+    (void)d; (void)o;
+    order_complete = true;
+    follow_main_output();
+}
+static const struct kde_output_order_v1_listener oo_l = {oo_output, oo_done};
+
 static void g_add(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
     (void)d;
     if (!strcmp(iface, wl_compositor_interface.name)) comp = wl_registry_bind(r, name, &wl_compositor_interface, 4);
-    else if (!strcmp(iface, wl_output_interface.name)) output_added(r, name);
+    else if (!strcmp(iface, wl_output_interface.name)) output_added(r, name, ver);
     else if (!strcmp(iface, zxdg_output_manager_v1_interface.name)) {
         xdg_outputs = wl_registry_bind(r, name, &zxdg_output_manager_v1_interface, ver < 3 ? ver : 3);
         for (int i = 0; i < nouts; i++) watch_output(&outs[i]);
+    }
+    else if (!strcmp(iface, kde_output_order_v1_interface.name)) {
+        output_order = wl_registry_bind(r, name, &kde_output_order_v1_interface, 1);
+        kde_output_order_v1_add_listener(output_order, &oo_l, NULL);
     }
     else if (!strcmp(iface, wl_shm_interface.name)) shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
     else if (!strcmp(iface, wl_seat_interface.name)) { seat = wl_registry_bind(r, name, &wl_seat_interface, 5); wl_seat_add_listener(seat, &seat_l, NULL); }
@@ -2752,6 +2796,11 @@ int main(void) {
     }
     for (int i = 0; i < nouts; i++)
         if (secondary ? outs[i].name == my_name : i == 0) { my_name = outs[i].name; my_output = outs[i].o; }
+    if (!secondary && main_output[0]) {
+        wl_display_roundtrip(dpy);                  // make sure the output names have arrived
+        for (int i = 0; i < nouts; i++)
+            if (!strcmp(outs[i].connector, main_output)) { my_name = outs[i].name; my_output = outs[i].o; }
+    }
     if (secondary && !my_output) return 0;           // the output went away before we started
     bar_surface_create();
     started = true;

@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <strings.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/timerfd.h>
@@ -87,6 +88,7 @@ static struct org_kde_plasma_window_management *wm;
 static struct wl_surface *surf;
 static struct zwlr_layer_surface_v1 *lsurf;
 static int width, height = BAR_H;
+static struct wl_output *my_output;   // the output of this bar
 static bool configured, dirty = true, quit;
 static struct win *wins;
 static double px, py;
@@ -1752,7 +1754,8 @@ static void ls_configure(void *d, struct zwlr_layer_surface_v1 *s, uint32_t seri
     configured = true;
     dirty = true;
 }
-static void ls_closed(void *d, struct zwlr_layer_surface_v1 *s) { (void)d; (void)s; quit = true; }
+static bool bar_is_secondary(void);
+static void ls_closed(void *d, struct zwlr_layer_surface_v1 *s) { (void)d; (void)s; configured = false; if (bar_is_secondary()) quit = true; }
 static const struct zwlr_layer_surface_v1_listener ls_l = {ls_configure, ls_closed};
 
 // ---------- popups: calendar, notifications, network ----------
@@ -1833,7 +1836,7 @@ static void popup_open(int kind) {
     phover = 0;
 
     catcher.s = wl_compositor_create_surface(comp);
-    catcher.ls = zwlr_layer_shell_v1_get_layer_surface(layer_shell, catcher.s, NULL, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "smechbar-dismiss");
+    catcher.ls = zwlr_layer_shell_v1_get_layer_surface(layer_shell, catcher.s, my_output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "smechbar-dismiss");
     zwlr_layer_surface_v1_add_listener(catcher.ls, &pls_l, &catcher);
     zwlr_layer_surface_v1_set_size(catcher.ls, 0, 0);
     zwlr_layer_surface_v1_set_anchor(catcher.ls, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
@@ -1848,7 +1851,7 @@ static void popup_open(int kind) {
     if (kind == 8) { w = MENU_W; h = menu_h(); }
     pop.w = w; pop.h = h; pop.configured = false;
     pop.s = wl_compositor_create_surface(comp);
-    pop.ls = zwlr_layer_shell_v1_get_layer_surface(layer_shell, pop.s, NULL, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "smechbar-popup");
+    pop.ls = zwlr_layer_shell_v1_get_layer_surface(layer_shell, pop.s, my_output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "smechbar-popup");
     zwlr_layer_surface_v1_add_listener(pop.ls, &pls_l, &pop);
     zwlr_layer_surface_v1_set_size(pop.ls, w, h);
     if (kind == 7 || kind == 8) {                                 // window list / context menu: sits above the icon it belongs to
@@ -2501,9 +2504,84 @@ static void seat_caps(void *d, struct wl_seat *s, uint32_t caps) {
 static void seat_name(void *d, struct wl_seat *s, const char *n) { (void)d; (void)s; (void)n; }
 static const struct wl_seat_listener seat_l = {seat_caps, seat_name};
 
+// ---------- one bar per output ----------
+// The first bar process is the primary: it sits on one output, hosts the tray, and starts one more smechbar for every
+// other output (SMECHBAR_OUTPUT=<registry name of that wl_output>, the same number for every client).  A secondary
+// bar has no tray and ends when its output goes away or the primary ends.
+#define MAX_OUTPUTS 8
+static struct out { uint32_t name; struct wl_output *o; pid_t child; } outs[MAX_OUTPUTS];
+static int nouts;
+static uint32_t my_name;                 // registry name of the output this bar is on
+static bool secondary, started;
+extern char **environ;
+
+static void spawn_bar(struct out *o) {
+    char self[4096], var[48];
+    ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);   // the path, so that the process is named smechbar
+    if (n <= 0 || o->child > 0 || o->name == my_name) return;
+    self[n] = 0;
+    snprintf(var, sizeof var, "SMECHBAR_OUTPUT=%u", o->name);
+    size_t ne = 0;
+    while (environ[ne]) ne++;
+    char **env = calloc(ne + 2, sizeof *env);                        // built before fork(): there may be other threads
+    if (!env) return;
+    memcpy(env, environ, ne * sizeof *env);
+    env[ne] = var;
+    char *argv[] = {"smechbar", NULL};
+    pid_t parent = getpid();
+    o->child = fork();
+    if (o->child == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+        if (getppid() != parent) _exit(0);
+        execve(self, argv, env);
+        _exit(127);
+    }
+    free(env);
+}
+
+static void stop_bar(struct out *o) {
+    if (o->child > 0) kill(o->child, SIGTERM);
+    o->child = 0;
+}
+
+static void bar_surface_create(void);
+
+static bool bar_is_secondary(void) { return secondary; }
+
+static void output_added(struct wl_registry *r, uint32_t name) {
+    if (nouts >= MAX_OUTPUTS) return;
+    struct out *o = &outs[nouts++];
+    *o = (struct out){.name = name, .o = wl_registry_bind(r, name, &wl_output_interface, 1)};
+    if (started && !secondary) {
+        if (!my_output) { my_name = name; my_output = o->o; bar_surface_create(); }
+        else spawn_bar(o);
+    }
+}
+
+static void output_removed(uint32_t name) {
+    int i = 0;
+    while (i < nouts && outs[i].name != name) i++;
+    if (i == nouts) return;
+    stop_bar(&outs[i]);
+    wl_output_destroy(outs[i].o);
+    memmove(&outs[i], &outs[i + 1], (nouts - i - 1) * sizeof outs[0]);
+    nouts--;
+    if (name != my_name) return;
+    my_name = 0;
+    my_output = NULL;
+    if (secondary) { quit = true; return; }
+    if (nouts) {                                     // the primary bar moves to another output and takes its place
+        stop_bar(&outs[0]);
+        my_name = outs[0].name;
+        my_output = outs[0].o;
+        bar_surface_create();
+    }
+}
+
 static void g_add(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
     (void)d;
     if (!strcmp(iface, wl_compositor_interface.name)) comp = wl_registry_bind(r, name, &wl_compositor_interface, 4);
+    else if (!strcmp(iface, wl_output_interface.name)) output_added(r, name);
     else if (!strcmp(iface, wl_shm_interface.name)) shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
     else if (!strcmp(iface, wl_seat_interface.name)) { seat = wl_registry_bind(r, name, &wl_seat_interface, 5); wl_seat_add_listener(seat, &seat_l, NULL); }
     else if (!strcmp(iface, zwlr_layer_shell_v1_interface.name)) layer_shell = wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, 1);
@@ -2512,10 +2590,25 @@ static void g_add(void *d, struct wl_registry *r, uint32_t name, const char *ifa
         org_kde_plasma_window_management_add_listener(wm, &wm_l, NULL);
     }
 }
-static void g_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d; (void)r; (void)n; }
+static void g_remove(void *d, struct wl_registry *r, uint32_t n) { (void)d; (void)r; output_removed(n); }
 static const struct wl_registry_listener reg_l = {g_add, g_remove};
 
 static void on_term(int s) { (void)s; quit = true; }
+
+static void bar_surface_create(void) {
+    if (lsurf) zwlr_layer_surface_v1_destroy(lsurf);
+    if (surf) wl_surface_destroy(surf);
+    configured = false;
+    dirty = true;
+    surf = wl_compositor_create_surface(comp);
+    lsurf = zwlr_layer_shell_v1_get_layer_surface(layer_shell, surf, my_output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "smechbar");
+    zwlr_layer_surface_v1_add_listener(lsurf, &ls_l, NULL);
+    zwlr_layer_surface_v1_set_size(lsurf, 0, BAR_H);
+    zwlr_layer_surface_v1_set_anchor(lsurf, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
+    zwlr_layer_surface_v1_set_exclusive_zone(lsurf, BAR_H);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(lsurf, 0);
+    wl_surface_commit(surf);
+}
 
 int main(void) {
     signal(SIGTERM, on_term);
@@ -2545,14 +2638,18 @@ int main(void) {
         cairo_surface_destroy(s);
     }
 
-    surf = wl_compositor_create_surface(comp);
-    lsurf = zwlr_layer_shell_v1_get_layer_surface(layer_shell, surf, NULL, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "smechbar");
-    zwlr_layer_surface_v1_add_listener(lsurf, &ls_l, NULL);
-    zwlr_layer_surface_v1_set_size(lsurf, 0, BAR_H);
-    zwlr_layer_surface_v1_set_anchor(lsurf, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
-    zwlr_layer_surface_v1_set_exclusive_zone(lsurf, BAR_H);
-    zwlr_layer_surface_v1_set_keyboard_interactivity(lsurf, 0);
-    wl_surface_commit(surf);
+    const char *want = getenv("SMECHBAR_OUTPUT");
+    if (want) {
+        secondary = true;
+        my_name = (uint32_t)strtoul(want, NULL, 10);
+    }
+    for (int i = 0; i < nouts; i++)
+        if (secondary ? outs[i].name == my_name : i == 0) { my_name = outs[i].name; my_output = outs[i].o; }
+    if (secondary && !my_output) return 0;           // the output went away before we started
+    bar_surface_create();
+    started = true;
+    if (!secondary)
+        for (int i = 0; i < nouts; i++) spawn_bar(&outs[i]);
 
     int tclock = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC);
     struct itimerspec its = {{30, 0}, {1, 0}};
@@ -2563,7 +2660,8 @@ int main(void) {
     update_clock();
     vol_probe();
     pins_load();
-    sni_start();
+    if (secondary) sni_wake_fd = -1;   // poll() ignores it
+    else sni_start();
     net_poll();
     notif_poll();
     vol_poll();

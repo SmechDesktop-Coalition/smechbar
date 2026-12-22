@@ -91,6 +91,7 @@ static struct wl_surface *surf;
 static struct zwlr_layer_surface_v1 *lsurf;
 static int width, height = BAR_H;
 static struct wl_output *my_output;   // the output of this bar
+static int bar_scale = 1;             // the scale of that output: buffers and icons are this many times larger
 static bool secondary;                // not the primary bar: its own windows and the clock only
 static bool on_this_screen(const struct win *w);
 static bool configured, dirty = true, quit;
@@ -237,8 +238,9 @@ static void text(cairo_t *cr, const char *s, double x, double y, double w, struc
 }
 
 // ---------- icons: freedesktop themes (png and svg) ----------
-static cairo_surface_t *load_icon_file(const char *path, int size) {
+static cairo_surface_t *load_icon_file(const char *path, int logical) {
     size_t n = strlen(path);
+    const int size = logical * bar_scale;
     cairo_surface_t *out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
     cairo_t *cr = cairo_create(out);
     bool ok = false;
@@ -264,6 +266,7 @@ static cairo_surface_t *load_icon_file(const char *path, int size) {
     }
     cairo_destroy(cr);
     if (!ok) { cairo_surface_destroy(out); return NULL; }
+    cairo_surface_set_device_scale(out, bar_scale, bar_scale);
     return out;
 }
 
@@ -1345,7 +1348,8 @@ static void sni_rebuild_icon(struct sni *it) {
                 memcpy(dst + (size_t)y * stride + x * 4, &v, 4);
             }
         cairo_surface_mark_dirty(src);
-        it->icon = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 22, 22);
+        it->icon = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 22 * bar_scale, 22 * bar_scale);
+        cairo_surface_set_device_scale(it->icon, bar_scale, bar_scale);
         cairo_t *c = cairo_create(it->icon);
         cairo_scale(c, 22.0 / it->pw, 22.0 / it->ph);
         cairo_set_source_surface(c, src, 0, 0);
@@ -1603,10 +1607,12 @@ static void draw_task_glyph(cairo_t *cr, struct win *w, double x, double y) {
 static int popup_kind;                         // 0 none, 1 calendar, 2 notifications, 3 network
 static void draw(void) {
     if (!configured) return;
-    struct frame *fr = make_frame(width, height);
+    const int S = bar_scale;
+    struct frame *fr = make_frame(width * S, height * S);
     if (!fr) return;
     layout();
-    cairo_surface_t *cs = cairo_image_surface_create_for_data(fr->data, CAIRO_FORMAT_ARGB32, width, height, width * 4);
+    cairo_surface_t *cs = cairo_image_surface_create_for_data(fr->data, CAIRO_FORMAT_ARGB32, width * S, height * S, width * S * 4);
+    cairo_surface_set_device_scale(cs, S, S);
     cairo_t *cr = cairo_create(cs);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     set(cr, c_bg, 0.96);
@@ -1695,8 +1701,9 @@ static void draw(void) {
 
     cairo_destroy(cr);
     cairo_surface_destroy(cs);
+    wl_surface_set_buffer_scale(surf, S);
     wl_surface_attach(surf, fr->b, 0, 0);
-    wl_surface_damage_buffer(surf, 0, 0, width, height);
+    wl_surface_damage_buffer(surf, 0, 0, width * S, height * S);
     wl_surface_commit(surf);
     dirty = false;
 }
@@ -2302,9 +2309,11 @@ static void task_menu_action(int action) {
 static void draw_popup(void) {
     if (!popup_kind || !pop.configured) return;
     if (popup_kind == 7) { wl_prune(); if (!wl_n) { popup_close(); return; } }
-    struct frame *fr = make_frame(pop.w, pop.h);
+    const int S = bar_scale;
+    struct frame *fr = make_frame(pop.w * S, pop.h * S);
     if (!fr) return;
-    cairo_surface_t *cs = cairo_image_surface_create_for_data(fr->data, CAIRO_FORMAT_ARGB32, pop.w, pop.h, pop.w * 4);
+    cairo_surface_t *cs = cairo_image_surface_create_for_data(fr->data, CAIRO_FORMAT_ARGB32, pop.w * S, pop.h * S, pop.w * S * 4);
+    cairo_surface_set_device_scale(cs, S, S);
     cairo_t *cr = cairo_create(cs);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     set(cr, c_bg, 0.0);
@@ -2327,8 +2336,9 @@ static void draw_popup(void) {
     else draw_menu(cr);
     cairo_destroy(cr);
     cairo_surface_destroy(cs);
+    wl_surface_set_buffer_scale(pop.s, S);
     wl_surface_attach(pop.s, fr->b, 0, 0);
-    wl_surface_damage_buffer(pop.s, 0, 0, pop.w, pop.h);
+    wl_surface_damage_buffer(pop.s, 0, 0, pop.w * S, pop.h * S);
     wl_surface_commit(pop.s);
     pop.dirty = false;
 }
@@ -2522,7 +2532,7 @@ static const struct wl_seat_listener seat_l = {seat_caps, seat_name};
 // other output (SMECHBAR_OUTPUT=<registry name of that wl_output>, the same number for every client).  A secondary
 // bar has no tray and ends when its output goes away or the primary ends.
 #define MAX_OUTPUTS 8
-static struct out { uint32_t name; struct wl_output *o; pid_t child; struct zxdg_output_v1 *xo; int x, y, w, h; } outs[MAX_OUTPUTS];
+static struct out { uint32_t name; struct wl_output *o; pid_t child; struct zxdg_output_v1 *xo; int x, y, w, h, scale; } outs[MAX_OUTPUTS];
 static struct zxdg_output_manager_v1 *xdg_outputs;
 static int nouts;
 static uint32_t my_name;                 // registry name of the output this bar is on
@@ -2547,6 +2557,22 @@ static void xo_size(void *d, struct zxdg_output_v1 *xo, int32_t w, int32_t h) {
 static void xo_done(void *d, struct zxdg_output_v1 *xo) { (void)d; (void)xo; }
 static void xo_name(void *d, struct zxdg_output_v1 *xo, const char *n) { (void)d; (void)xo; (void)n; }
 static const struct zxdg_output_v1_listener xo_l = {xo_position, xo_size, xo_done, xo_name, xo_name};
+
+static void apply_scale(void);
+static void o_geometry(void *d, struct wl_output *o, int32_t x, int32_t y, int32_t pw, int32_t ph, int32_t sub,
+                       const char *make, const char *model, int32_t transform) {
+    (void)d; (void)o; (void)x; (void)y; (void)pw; (void)ph; (void)sub; (void)make; (void)model; (void)transform;
+}
+static void o_mode(void *d, struct wl_output *o, uint32_t flags, int32_t w, int32_t h, int32_t refresh) {
+    (void)d; (void)o; (void)flags; (void)w; (void)h; (void)refresh;
+}
+static void o_done(void *d, struct wl_output *o) { (void)d; (void)o; apply_scale(); }
+static void o_scale(void *d, struct wl_output *wo, int32_t factor) {
+    (void)d;
+    for (int i = 0; i < nouts; i++)
+        if (outs[i].o == wo) outs[i].scale = factor;
+}
+static const struct wl_output_listener wo_l = {.geometry = o_geometry, .mode = o_mode, .done = o_done, .scale = o_scale};
 
 static void watch_output(struct out *o) {
     if (!xdg_outputs || o->xo) return;
@@ -2609,7 +2635,8 @@ static bool bar_is_secondary(void) { return secondary; }
 static void output_added(struct wl_registry *r, uint32_t name) {
     if (nouts >= MAX_OUTPUTS) return;
     struct out *o = &outs[nouts++];
-    *o = (struct out){.name = name, .o = wl_registry_bind(r, name, &wl_output_interface, 1)};
+    *o = (struct out){.name = name, .o = wl_registry_bind(r, name, &wl_output_interface, 2), .scale = 1};
+    wl_output_add_listener(o->o, &wo_l, NULL);
     watch_output(o);
     if (started && !secondary) {
         if (!my_output) { my_name = name; my_output = o->o; bar_surface_create(); }
@@ -2638,6 +2665,21 @@ static void output_removed(uint32_t name) {
     }
 }
 
+// Take the scale of the bar's own output; bitmap icons are then loaded again at the new size.
+static void apply_scale(void) {
+    int scale = 1;
+    for (int i = 0; i < nouts; i++)
+        if (outs[i].o == my_output) scale = outs[i].scale > 0 ? outs[i].scale : 1;
+    if (scale == bar_scale) return;
+    bar_scale = scale;
+    for (struct win *w = wins; w; w = w->next) w->icon_tried = false;
+    for (int i = 0; i < npins; i++) pins[i].tried = false;
+    pthread_mutex_lock(&sni_mx);
+    for (int i = 0; i < nsni; i++) snis[i]->icon_stale = true;
+    pthread_mutex_unlock(&sni_mx);
+    dirty = true;
+}
+
 static void g_add(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
     (void)d;
     if (!strcmp(iface, wl_compositor_interface.name)) comp = wl_registry_bind(r, name, &wl_compositor_interface, 4);
@@ -2660,6 +2702,7 @@ static const struct wl_registry_listener reg_l = {g_add, g_remove};
 static void on_term(int s) { (void)s; quit = true; }
 
 static void bar_surface_create(void) {
+    apply_scale();
     if (lsurf) zwlr_layer_surface_v1_destroy(lsurf);
     if (surf) wl_surface_destroy(surf);
     configured = false;

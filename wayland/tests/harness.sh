@@ -20,6 +20,13 @@ rig_up() {
     local rt=$OUT/runtime
     if [ -d "$rt/doc" ]; then fusermount -uz "$rt/doc" 2>/dev/null; fusermount3 -uz "$rt/doc" 2>/dev/null; fi
     rm -rf "$rt"; mkdir -p "$rt"; chmod 700 "$rt"
+    # KWin saves screen layouts in the config directory: keep the tester's own ~/.config out of it.
+    if [ -z "${XDG_CONFIG_HOME:-}" ] || [ "$XDG_CONFIG_HOME" = "$OUT/rigconfig" ]; then
+        export XDG_CONFIG_HOME=$OUT/rigconfig
+        rm -rf "$XDG_CONFIG_HOME"; mkdir -p "$XDG_CONFIG_HOME"
+    else
+        rm -f "$XDG_CONFIG_HOME/kwinoutputconfig.json"
+    fi
     export XDG_RUNTIME_DIR=$rt WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 KWIN_COMPOSE=Q
     unset WAYLAND_DISPLAY DISPLAY
     echo "output HEADLESS-1 resolution 1600x900" > "$OUT/sway.conf"

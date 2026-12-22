@@ -85,6 +85,10 @@ Files: wayland/protocols/wlr-layer-shell-unstable-v1.xml
 Copyright: 2017 Drew DeVault
 License: HPND-sell-variant or NTP~disclaimer
 
+Files: wayland/protocols/xdg-output-unstable-v1.xml
+Copyright: 2017 Red Hat Inc.
+License: Expat
+
 Files: wayland/protocols/xdg-shell.xml
 Copyright: 2008-2013 Kristian Høgsberg
  2013 Rafael Antognolli

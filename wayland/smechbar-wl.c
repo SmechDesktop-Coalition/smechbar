@@ -46,6 +46,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
+#include "xdg-output-unstable-v1-client.h"
 
 #include "plasma-window-management-client.h"
 #include "wlr-layer-shell-unstable-v1-client.h"
@@ -74,6 +75,7 @@ struct win {
     uint32_t state;
     bool ready;
     bool used;                // scratch: already folded into an item while rebuilding the button list
+    int gx, gy, gw, gh;       // position on the whole screen layout (gw == 0: not reported yet)
     struct win *next;
 };
 
@@ -89,6 +91,8 @@ static struct wl_surface *surf;
 static struct zwlr_layer_surface_v1 *lsurf;
 static int width, height = BAR_H;
 static struct wl_output *my_output;   // the output of this bar
+static bool secondary;                // not the primary bar: its own windows and the clock only
+static bool on_this_screen(const struct win *w);
 static bool configured, dirty = true, quit;
 static struct win *wins;
 static double px, py;
@@ -1466,6 +1470,11 @@ static void layout(void) {
     x -= TRAY_W + 2; r_net = (struct rect){x, TRAY_W};
     if (bt.present) { x -= TRAY_W + 2; r_bt = (struct rect){x, TRAY_W}; }
     nvis = 0;                                                                  // app tray icons: left of the system icons
+    if (secondary) {                       // the system area is the primary bar's; here only the clock stays
+        r_bell = r_bat = r_vol = r_net = r_bt = (struct rect){0, 0};
+        r_clock = (struct rect){r_show.x - CLOCK_W - 2, CLOCK_W};
+        return;
+    }
     pthread_mutex_lock(&sni_mx);
     for (int i = 0; i < nsni && nvis < MAX_SNI; i++)
         if (!snis[i]->dead && !(snis[i]->status && !strcmp(snis[i]->status, "Passive"))) vis[nvis++] = snis[i];
@@ -1481,7 +1490,7 @@ static void task_layout(void);
 static double task_x(int i) { task_layout(); return i >= 0 && i < 96 ? t_x[i] : 0; }
 static double task_wi(int i) { task_layout(); return i >= 0 && i < 96 ? t_w[i] : TASK_W_ICON; }
 
-static bool is_task(struct win *w) { return w->ready && !(w->state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_SKIPTASKBAR); }
+static bool is_task(struct win *w) { return w->ready && !(w->state & ORG_KDE_PLASMA_WINDOW_MANAGEMENT_STATE_SKIPTASKBAR) && on_this_screen(w); }
 
 // One button per item: a pinned app together with all of its windows, or a single window that is not pinned.
 #define ITEM_WINS 16
@@ -1666,7 +1675,7 @@ static void draw(void) {
             if (rs[k].w > 0 && (hover == ids[k] || popup_kind == pks[k])) { set(cr, c_surface, 0.8); rrect(cr, rs[k].x, 6, rs[k].w, height - 12, 6); cairo_fill(cr); }
     }
     if (r_bt.w > 0) glyph_bluetooth(cr, r_bt.x + r_bt.w / 2.0, height / 2.0, bt.ndev ? c_accent : c_text, bt.on ? 1.0 : 0.45);
-    glyph_net(cr, r_net.x + r_net.w / 2.0, height / 2.0 - 1, c_text);
+    if (r_net.w > 0) glyph_net(cr, r_net.x + r_net.w / 2.0, height / 2.0 - 1, c_text);
     if (r_vol.w > 0) glyph_volume(cr, r_vol.x + r_vol.w / 2.0, height / 2.0, c_text, vol_pct, vol_muted || vol_nodev());
     if (r_bat.w > 0) glyph_battery(cr, r_bat.x + r_bat.w / 2.0, height / 2.0, c_text, bat.pct, bat.plugged);
     for (int k = 0; k < nvis; k++) {
@@ -1676,8 +1685,8 @@ static void draw(void) {
     if (hover == H_CLOCK || popup_kind == 1) { set(cr, c_surface, 0.8); rrect(cr, r_clock.x, 4, r_clock.w, height - 8, 6); cairo_fill(cr); }
     text(cr, timestr, r_clock.x, height / 2.0 - 8, r_clock.w, c_text, "Sans 10", CENTER);
     text(cr, datestr, r_clock.x, height / 2.0 + 9, r_clock.w, c_text, "Sans 9", CENTER);
-    if (hover == H_BELL || popup_kind == 2) { set(cr, c_surface, 0.8); rrect(cr, r_bell.x, 6, r_bell.w, height - 12, 6); cairo_fill(cr); }
-    glyph_action(cr, r_bell.x + r_bell.w / 2.0, height / 2.0 - 2, c_text, unread(), dnd);   // measured: bubble + tail centered on the bar
+    if (r_bell.w > 0 && (hover == H_BELL || popup_kind == 2)) { set(cr, c_surface, 0.8); rrect(cr, r_bell.x, 6, r_bell.w, height - 12, 6); cairo_fill(cr); }
+    if (r_bell.w > 0) glyph_action(cr, r_bell.x + r_bell.w / 2.0, height / 2.0 - 2, c_text, unread(), dnd);   // measured: bubble + tail centered on the bar
     // show-desktop sliver
     if (hover == H_SHOW) { set(cr, c_accent, 0.35); cairo_rectangle(cr, r_show.x, 1, r_show.w, height - 1); cairo_fill(cr); }
     set(cr, c_surface, 1);
@@ -1719,7 +1728,11 @@ static void w_unmapped(void *d, struct org_kde_plasma_window *p) {
 }
 static void w_initial(void *d, struct org_kde_plasma_window *p) { (void)d; if (debug) fprintf(stderr, "smechbar: initial_state\n"); struct win *w = win_of(p); if (w) { w->ready = true; dirty = true; } }
 static void w_parent(void *d, struct org_kde_plasma_window *p, struct org_kde_plasma_window *q) { (void)d; (void)p; (void)q; }
-static void w_geom(void *d, struct org_kde_plasma_window *p, int32_t x, int32_t y, uint32_t w, uint32_t h) { (void)d; (void)p; (void)x; (void)y; (void)w; (void)h; }
+static void w_geom(void *d, struct org_kde_plasma_window *p, int32_t x, int32_t y, uint32_t w, uint32_t h) {
+    (void)d;
+    for (struct win *v = wins; v; v = v->next)
+        if (v->w == p) { v->gx = x; v->gy = y; v->gw = (int)w; v->gh = (int)h; dirty = true; break; }
+}
 static void w_icon(void *d, struct org_kde_plasma_window *p) { (void)d; (void)p; }
 static void w_pid(void *d, struct org_kde_plasma_window *p, uint32_t pid) { (void)d; (void)p; (void)pid; }
 static void w_vde(void *d, struct org_kde_plasma_window *p, const char *id) { (void)d; (void)p; (void)id; }
@@ -2509,11 +2522,56 @@ static const struct wl_seat_listener seat_l = {seat_caps, seat_name};
 // other output (SMECHBAR_OUTPUT=<registry name of that wl_output>, the same number for every client).  A secondary
 // bar has no tray and ends when its output goes away or the primary ends.
 #define MAX_OUTPUTS 8
-static struct out { uint32_t name; struct wl_output *o; pid_t child; } outs[MAX_OUTPUTS];
+static struct out { uint32_t name; struct wl_output *o; pid_t child; struct zxdg_output_v1 *xo; int x, y, w, h; } outs[MAX_OUTPUTS];
+static struct zxdg_output_manager_v1 *xdg_outputs;
 static int nouts;
 static uint32_t my_name;                 // registry name of the output this bar is on
-static bool secondary, started;
+static bool started;
 extern char **environ;
+
+static struct out *out_of(struct zxdg_output_v1 *xo) {
+    for (int i = 0; i < nouts; i++)
+        if (outs[i].xo == xo) return &outs[i];
+    return NULL;
+}
+static void xo_position(void *d, struct zxdg_output_v1 *xo, int32_t x, int32_t y) {
+    (void)d;
+    struct out *o = out_of(xo);
+    if (o) { o->x = x; o->y = y; dirty = true; }
+}
+static void xo_size(void *d, struct zxdg_output_v1 *xo, int32_t w, int32_t h) {
+    (void)d;
+    struct out *o = out_of(xo);
+    if (o) { o->w = w; o->h = h; dirty = true; }
+}
+static void xo_done(void *d, struct zxdg_output_v1 *xo) { (void)d; (void)xo; }
+static void xo_name(void *d, struct zxdg_output_v1 *xo, const char *n) { (void)d; (void)xo; (void)n; }
+static const struct zxdg_output_v1_listener xo_l = {xo_position, xo_size, xo_done, xo_name, xo_name};
+
+static void watch_output(struct out *o) {
+    if (!xdg_outputs || o->xo) return;
+    o->xo = zxdg_output_manager_v1_get_xdg_output(xdg_outputs, o->o);
+    zxdg_output_v1_add_listener(o->xo, &xo_l, NULL);
+}
+
+// A window belongs to the one output it overlaps most, or else the nearest one, so every bar agrees on the owner.
+static bool on_this_screen(const struct win *w) {
+    if (nouts < 2) return true;
+    if (w->gw <= 0) return !secondary;
+    const struct out *best = NULL;
+    long best_area = -1, best_dist = 0;
+    for (int i = 0; i < nouts; i++) {
+        const struct out *o = &outs[i];
+        if (o->w <= 0) return true;                                  // layout not known yet: hide nothing
+        long ox = (long)(w->gx + w->gw < o->x + o->w ? w->gx + w->gw : o->x + o->w) - (w->gx > o->x ? w->gx : o->x);
+        long oy = (long)(w->gy + w->gh < o->y + o->h ? w->gy + w->gh : o->y + o->h) - (w->gy > o->y ? w->gy : o->y);
+        long area = ox > 0 && oy > 0 ? ox * oy : 0;
+        long dx = (w->gx + w->gw / 2) - (o->x + o->w / 2), dy = (w->gy + w->gh / 2) - (o->y + o->h / 2);
+        long dist = dx * dx + dy * dy;
+        if (area > best_area || (area == best_area && dist < best_dist)) { best = o; best_area = area; best_dist = dist; }
+    }
+    return best && best->name == my_name;
+}
 
 static void spawn_bar(struct out *o) {
     char self[4096], var[48];
@@ -2552,6 +2610,7 @@ static void output_added(struct wl_registry *r, uint32_t name) {
     if (nouts >= MAX_OUTPUTS) return;
     struct out *o = &outs[nouts++];
     *o = (struct out){.name = name, .o = wl_registry_bind(r, name, &wl_output_interface, 1)};
+    watch_output(o);
     if (started && !secondary) {
         if (!my_output) { my_name = name; my_output = o->o; bar_surface_create(); }
         else spawn_bar(o);
@@ -2563,6 +2622,7 @@ static void output_removed(uint32_t name) {
     while (i < nouts && outs[i].name != name) i++;
     if (i == nouts) return;
     stop_bar(&outs[i]);
+    if (outs[i].xo) zxdg_output_v1_destroy(outs[i].xo);
     wl_output_destroy(outs[i].o);
     memmove(&outs[i], &outs[i + 1], (nouts - i - 1) * sizeof outs[0]);
     nouts--;
@@ -2582,6 +2642,10 @@ static void g_add(void *d, struct wl_registry *r, uint32_t name, const char *ifa
     (void)d;
     if (!strcmp(iface, wl_compositor_interface.name)) comp = wl_registry_bind(r, name, &wl_compositor_interface, 4);
     else if (!strcmp(iface, wl_output_interface.name)) output_added(r, name);
+    else if (!strcmp(iface, zxdg_output_manager_v1_interface.name)) {
+        xdg_outputs = wl_registry_bind(r, name, &zxdg_output_manager_v1_interface, ver < 3 ? ver : 3);
+        for (int i = 0; i < nouts; i++) watch_output(&outs[i]);
+    }
     else if (!strcmp(iface, wl_shm_interface.name)) shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
     else if (!strcmp(iface, wl_seat_interface.name)) { seat = wl_registry_bind(r, name, &wl_seat_interface, 5); wl_seat_add_listener(seat, &seat_l, NULL); }
     else if (!strcmp(iface, zwlr_layer_shell_v1_interface.name)) layer_shell = wl_registry_bind(r, name, &zwlr_layer_shell_v1_interface, 1);

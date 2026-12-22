@@ -39,6 +39,33 @@ kd output.1.enable; place
 sleep 2; rig_shot "$OUT/back.png"
 check "primary output back: two bars again" test "$(count)" = 2
 
+# Each panel lists only the windows of its own screen.
+APP=$(for a in ${OUTPUTS_APP:-smechdesktop-settings konsole foot kwrite}; do command -v "$a" && break; done)
+if [ -n "$APP" ]; then
+    task() { convert "$1" -crop "300x44+$(($2 + 80))+848" +repage "$3"; }    # where the first task button sits on a screen
+    rig_shot "$OUT/w0.png"
+    pointer_up
+    say "abs 300 300" 2                                                     # new windows open on the pointer's screen
+    setsid "$RIGRUN" "$APP" > "$OUT/app.log" 2>&1 &
+    sleep 6; say "abs 700 600" 1; rig_shot "$OUT/w1.png"
+    task "$OUT/w0.png" 4 "$OUT/e1.png";  task "$OUT/w0.png" 804 "$OUT/e2.png"
+    task "$OUT/w1.png" 4 "$OUT/a1.png";  task "$OUT/w1.png" 804 "$OUT/a2.png"
+    check "a window on screen 1 gets a button on panel 1" differs "$OUT/e1.png" "$OUT/a1.png"
+    check "and none on panel 2" bash -c "compare -metric AE '$OUT/e2.png' '$OUT/a2.png' null: 2>/dev/null"
+    . "$OUT/env"
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin \
+        --method org.kde.kglobalaccel.Component.invokeShortcut "Window to Next Screen" > "$OUT/move.log" 2>&1
+    sleep 3; rig_shot "$OUT/w2.png"
+    task "$OUT/w2.png" 4 "$OUT/b1.png";  task "$OUT/w2.png" 804 "$OUT/b2.png"
+    check "moved to screen 2: the button appears on panel 2" differs "$OUT/e2.png" "$OUT/b2.png"
+    check "and leaves panel 1" bash -c "compare -metric AE '$OUT/e1.png' '$OUT/b1.png' null: 2>/dev/null"
+    check "only the primary panel has the system icons" bash -c \
+        "! convert '$OUT/w2.png' -crop 180x44+520+848 +repage '$OUT/s1.png' || ! convert '$OUT/w2.png' -crop 180x44+1320+848 +repage '$OUT/s2.png' || ! compare -metric AE '$OUT/s1.png' '$OUT/s2.png' null: 2>/dev/null"
+    pkill -f "$APP"; pkill -x vptr; sleep 1
+else
+    echo "  skip  no test application found"
+fi
+
 # Reference without any bar, to prove both screens really showed one.
 pkill -x smechbar; sleep 2; rig_shot "$OUT/nobar.png"
 for x in 4 804; do

@@ -10,6 +10,7 @@
 // the action buttons; both are packaged fonts, nothing is bundled.
 // Colors come from smechdesktop-brand (the same palette as SmechBar), with neutral defaults.
 
+#include <chrono>
 #include <pango/pangocairo.h>
 #include <algorithm>
 #include <cmath>
@@ -98,6 +99,8 @@ struct State {
     int hover = -1;              // index in items
     int selected = -1;           // keyboard selection, index in items
     int hover_action = A_NONE;
+    int armed = A_NONE;          // session action waiting for its second click
+    std::chrono::steady_clock::time_point armed_at;
     int ticks = 0;               // icon refresh ticks while icons are still loading
     double dpi = 1;
 };
@@ -348,7 +351,8 @@ void paint_menu(AppClient *client, cairo_t *cr, Container *container) {
     cairo_stroke(cr);
 
     // header: title (or the name of the hovered action) and the action buttons
-    std::string title = S->hover_action != A_NONE ? action_label[S->hover_action]
+    std::string title = S->armed != A_NONE ? std::string(action_label[S->armed]) + "? Click again"
+                        : S->hover_action != A_NONE ? action_label[S->hover_action]
                         : S->mode == M_ALL ? "All apps" : S->mode == M_SEARCH ? "Search" : "Applications";
     double title_x = PAD();
     if (S->mode != M_HOME) {
@@ -364,7 +368,7 @@ void paint_menu(AppClient *client, cairo_t *cr, Container *container) {
     text(cr, config->font, 17 * dpi(), PANGO_WEIGHT_BOLD, p.text, 1, title, title_x, (HEADER() - 24 * dpi()) / 2 + 2 * dpi());
     for (int i = 0; i < A_COUNT; i++) {
         Bounds b = action_bounds(i, W);
-        bool hot = S->hover_action == i;
+        bool hot = S->hover_action == i || S->armed == i; // armed stays lit until confirmed or cancelled
         if (hot) {
             set(cr, i == A_SHUTDOWN ? Color{0.86, 0.33, 0.33} : p.accent, i == A_SHUTDOWN ? 0.9 : 0.85);
             rounded(cr, b.x, b.y, b.w, b.h, b.h / 2);
@@ -544,7 +548,25 @@ void launch(AppClient *client, Launcher *l) {
     close_menu(client);
 }
 
+// signing out, restarting and shutting down lose unsaved work: the first click only arms the button, and the second
+// one has to come after a pause, so a double click does not do it either
+bool confirmed(AppClient *client, int action) {
+    if (action != A_LOGOUT && action != A_RESTART && action != A_SHUTDOWN)
+        return true;
+    auto now = std::chrono::steady_clock::now();
+    if (S->armed == action && now - S->armed_at > std::chrono::milliseconds(500))
+        return true;
+    if (S->armed != action) {
+        S->armed = action;
+        S->armed_at = now;
+    }
+    request_refresh(client->app, client);
+    return false;
+}
+
 void run_action(AppClient *client, int action) {
+    if (!confirmed(client, action))
+        return;
     switch (action) {
         case A_SETTINGS: launch_command("smechdesktop-settings"); break;
         case A_LOCK: launch_command("loginctl lock-session"); break;
@@ -601,6 +623,8 @@ void clicked(AppClient *client, cairo_t *cr, Container *container) {
     if (!S || container->state.mouse_button_pressed != 1)
         return;
     int action = action_at(client, client->mouse_current_x, client->mouse_current_y);
+    if (action != S->armed)
+        S->armed = A_NONE; // a click anywhere else cancels
     if (action != A_NONE) {
         run_action(client, action);
         return;
@@ -724,6 +748,11 @@ void key(AppClient *client, cairo_t *cr, Container *container, bool is_string, x
     }
     switch (keysym) {
         case XKB_KEY_Escape:
+            if (S->armed != A_NONE) {
+                S->armed = A_NONE;
+                request_refresh(client->app, client);
+                return;
+            }
             if (S->mode != M_HOME) set_mode(client, M_HOME); else close_menu(client);
             break;
         case XKB_KEY_Left: move_selection(client, -1, 0); break;
